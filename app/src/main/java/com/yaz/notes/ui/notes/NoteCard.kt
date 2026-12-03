@@ -56,7 +56,6 @@ private val CARD_CORNER = 22.dp
 
 /** How much of its colour a coloured note lays over the glass. */
 internal const val NOTE_WASH = 0.6f
-private val RESTING_OUTLINE = 2.dp
 private val SELECTED_OUTLINE = 3.5.dp
 
 @Composable
@@ -72,43 +71,34 @@ fun NoteCard(
 
     // A card answers being picked: it settles back a little and gives one
     // short shake, rather than wobbling for as long as it stays selected.
+    // Scale and tilt are spatial, so they ride Material 3 Expressive's spatial springs (MotionScheme,
+    // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive):
+    // the default one for the settle, the fast one for each step of the shake.
+    val motion = MaterialTheme.motionScheme
+    val settle = motion.defaultSpatialSpec<Float>()
+    val shake = motion.fastSpatialSpec<Float>()
     val scale = remember { Animatable(1f) }
     val tilt = remember { Animatable(0f) }
     LaunchedEffect(selected) {
         if (selected) {
-            launch {
-                scale.animateTo(
-                    targetValue = 0.955f,
-                    animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-                )
-            }
-            tilt.animateTo(1.6f, tween(70))
-            tilt.animateTo(-1.6f, tween(90))
-            tilt.animateTo(0.8f, tween(80))
-            tilt.animateTo(0f, tween(90))
+            launch { scale.animateTo(targetValue = 0.955f, animationSpec = settle) }
+            tilt.animateTo(1.6f, shake)
+            tilt.animateTo(-1.6f, shake)
+            tilt.animateTo(0.8f, shake)
+            tilt.animateTo(0f, shake)
         } else {
-            launch { tilt.animateTo(0f, tween(120)) }
-            scale.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(dampingRatio = Spring.DampingRatioLowBouncy),
-            )
+            launch { tilt.animateTo(0f, shake) }
+            scale.animateTo(targetValue = 1f, animationSpec = settle)
         }
     }
 
-    // The card always carries a border, so a note reads as an object rather
-    // than as a patch of colour. It is drawn through Card's own border
-    // parameter rather than Modifier.border, because the card paints its
-    // background after the modifier chain and covers a stroke drawn there.
-    val border by animateDpAsState(
-        targetValue = if (selected) SELECTED_OUTLINE else RESTING_OUTLINE,
-        label = "card outline width",
-    )
-    // In glass the rim draws the edge of a resting card, so its outline
-    // fades out and only comes back to mark a selected one.
+    // No border at rest, by glass or without it: Material's filled card has none (Suite U19). The outline only
+    // marks a selected card, its colour faded in and out on the effects spring, drawn through Card's own border
+    // parameter because the card paints its background after the modifier chain and covers a stroke drawn there.
     val glass = LocalGlass.current
-    val resting = if (glass != null) Color.Transparent else noteOutlineColor(note.color)
     val borderColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary else resting,
+        targetValue = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+        animationSpec = motion.defaultEffectsSpec(),
         label = "card outline colour",
     )
     val shape = RoundedCornerShape(CARD_CORNER)
@@ -134,7 +124,7 @@ fun NoteCard(
             contentColor = noteContentColor(),
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(border, borderColor),
+        border = BorderStroke(SELECTED_OUTLINE, borderColor),
     ) {
         val picture = note.attachments.firstOrNull { it.kind == AttachmentKind.IMAGE }
         if (picture != null) {

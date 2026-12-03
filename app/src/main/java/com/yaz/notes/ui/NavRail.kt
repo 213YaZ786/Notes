@@ -59,7 +59,9 @@ internal fun LabelMenu(
         shape = shape,
         containerColor = if (glass != null) Color.Transparent else MenuDefaults.containerColor,
         tonalElevation = if (glass != null) 0.dp else MenuDefaults.TonalElevation,
-        shadowElevation = if (glass != null) 0.dp else MenuDefaults.ShadowElevation,
+        // Material's own menu shadow by glass or without it (Suite U19: the floating pane keeps Material's
+        // elevation, the glass lives inside its shape with no rim).
+        shadowElevation = MenuDefaults.ShadowElevation,
     ) {
         for (label in labels) {
             val on = label == active

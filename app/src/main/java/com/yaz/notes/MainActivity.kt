@@ -244,18 +244,22 @@ private fun NotesRoot(settings: AppSettings) {
 
     val body: @Composable () -> Unit = {
         // One spring for every screen change, so opening a note and coming
-        // back feel like the same movement played forwards and backwards.
+        // back feel like the same movement played forwards and backwards:
+        // the scale on Material 3 Expressive's default spatial spring, the
+        // fade on its default effects spring (MotionScheme, read from the theme).
+        val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+        val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
                 val enter = scaleIn(
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                    animationSpec = spatial,
                     initialScale = 0.92f,
-                ) + fadeIn(spring(stiffness = 420f))
+                ) + fadeIn(effects)
                 val exit = scaleOut(
-                    animationSpec = spring(dampingRatio = 0.9f, stiffness = 380f),
+                    animationSpec = spatial,
                     targetScale = 0.96f,
-                ) + fadeOut(spring(stiffness = 420f))
+                ) + fadeOut(effects)
                 enter togetherWith exit
             },
             label = "screen",
@@ -321,8 +325,9 @@ private const val EDITOR = "editor"
 private const val SETTINGS = "settings"
 private const val DIAGNOSTICS = "diagnostics"
 
+// Internal, so the screenshot tests draw the opening and failed pages themselves.
 @Composable
-private fun MessageScreen(message: String) {
+internal fun MessageScreen(message: String) {
     Scaffold(modifier = Modifier.fillMaxSize(), containerColor = Color.Transparent) { insets ->
         Column(
             modifier = Modifier

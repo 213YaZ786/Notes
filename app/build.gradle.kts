@@ -4,18 +4,24 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.room)
+    // Screens drawn on the JVM and compared, as Contacts' and SMS's app/build.gradle.kts (roborazzi plugin).
+    alias(libs.plugins.roborazzi)
 }
 
 android {
     namespace = "com.yaz.notes"
-    compileSdk = 37
+    // Compose 1.13 and Material 3 1.5 need API 37.1 or newer: AGP 9's compileSdk spec with its minor level,
+    // as Contacts' and Frontr's app/build.gradle.kts.
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.yaz.notes"
         minSdk = 31
         targetSdk = 37
-        versionCode = 59
-        versionName = "0.25.2"
+        versionCode = 60
+        versionName = "0.25.3"
     }
 
     // Signing comes from the environment, so no key and no password is ever
@@ -72,6 +78,31 @@ android {
         compose = true
     }
 
+    // The screens run on the JVM with Robolectric, compared by Roborazzi (its README's setup), as Contacts',
+    // SMS's and Frontr's app/build.gradle.kts (testOptions); Robolectric's https://robolectric.org/getting-started/
+    // for the JDK 17+ opens.
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+            isReturnDefaultValues = true
+            all {
+                it.systemProperties["robolectric.pixelCopyRenderMode"] = "hardware"
+                it.maxHeapSize = "4096m"
+                it.jvmArgs(
+                    "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                    "--add-opens=java.base/java.util=ALL-UNNAMED",
+                    "--add-opens=java.base/java.io=ALL-UNNAMED",
+                    "--add-opens=java.base/java.net=ALL-UNNAMED",
+                    "--add-opens=java.base/java.security=ALL-UNNAMED",
+                    "--add-opens=java.base/java.text=ALL-UNNAMED",
+                    "--add-opens=java.base/jdk.internal.access=ALL-UNNAMED",
+                    "--add-opens=java.desktop/java.awt.font=ALL-UNNAMED",
+                    "--add-opens=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED"
+                )
+            }
+        }
+    }
+
     // Google's encrypted dependency report is not wanted in the APK.
     // F-Droid rejects it as well.
     dependenciesInfo {
@@ -112,11 +143,13 @@ ksp {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    // Compose and Material 3 at the versions of the shared kit's BOM.
+    implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
     // Material 3 Expressive's shapes (EmptyZone's Sunny, Modules base): Jetpack graphics-shapes (Apache-2.0).
-    implementation("androidx.graphics:graphics-shapes:1.1.0")
+    implementation(libs.androidx.graphics.shapes)
     implementation(libs.compose.ui.tooling.preview)
     debugImplementation(libs.compose.ui.tooling)
 
@@ -125,11 +158,18 @@ dependencies {
     ksp(libs.room.compiler)
     implementation(libs.kotlinx.coroutines.android)
 
-    // Unit tests run on the JVM, with no device and no emulator. Only the
-    // pure Kotlin of the app is covered: parsers, formatters, the span
-    // algebra, the lock arithmetic. Anything holding an Android type is not
-    // tested here and says so.
+    // Unit tests run on the JVM, with no device and no emulator: the pure
+    // Kotlin of the app (parsers, formatters, the span algebra, the lock
+    // arithmetic) and the screens, drawn by Robolectric over fixed notes.
     testImplementation(libs.kotlin.test.junit)
+    testImplementation(libs.robolectric)
+    testImplementation("androidx.test.ext:junit:1.3.0")
+    // The screens' pictures, as Contacts' and Frontr's dependencies.
+    testImplementation(platform(libs.compose.bom))
+    testImplementation(libs.compose.ui.test.junit4)
+    testImplementation(libs.roborazzi)
+    testImplementation(libs.roborazzi.compose)
+    debugImplementation(libs.compose.ui.test.manifest)
 
     // Versions and the pairing with androidx.sqlite come from the SQLCipher
     // for Android README, read on 2026-09-17.

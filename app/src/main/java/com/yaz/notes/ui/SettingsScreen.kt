@@ -53,7 +53,6 @@ import com.yaz.notes.ui.component.SettingsSection
 import com.yaz.notes.ui.component.SettingsSectionTitle
 import com.yaz.notes.ui.component.SettingsSwitchTile
 import com.yaz.notes.ui.component.SettingsTile
-import com.yaz.notes.ui.component.SettingsTileDialogs
 import com.yaz.notes.ui.component.SettingsTileGrid
 import kotlinx.coroutines.launch
 
@@ -63,26 +62,30 @@ private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT }
  * The settings, as tiles: SMS's Settings as it is, on Modules' SettingsTiles. A large centred title folds
  * into the small one as the page scrolls; on a phone the sections are folded one under another and one opens
  * at a time; from a Medium window the sections form a list on the left and the chosen one's page is on the
- * right. A tap on a tile toggles or opens its choice, a long press explains it (Android Quick Settings'
- * QSTileViewImpl). The window's width is read with BoxWithConstraints and WidthClass.of, as SMS does.
+ * right. A tap or a long press on a tile toggles or opens its choice, never a pane of text (the kit's
+ * SettingsTiles); a tile whose parent setting is off is not drawn. The window's width is read with
+ * BoxWithConstraints and WidthClass.of, as SMS does.
  *
  * Ported from SMS's SettingsScreen (our own app, same layout and flow: sectionId / openId saved across a
- * turn of the screen, `tileId` for the long press, `when (dialog)` for the choices):
+ * turn of the screen, `when (dialog)` for the choices):
  * https://github.com/213YaZ786/SMS/blob/main/app/src/main/java/com/yaz/sms/feature/settings/SettingsScreen.kt
  * and Modules' SettingsTiles (ui/component/SettingsTiles.kt), whose model is AOSP SystemUI's QSTileViewImpl:
  * https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/packages/SystemUI/src/com/android/systemui/qs/tileimpl/QSTileViewImpl.kt
  */
 @Composable
-fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onDiagnostics: () -> Unit) {
+fun SettingsScreen(
+    settings: AppSettings,
+    onBack: () -> Unit,
+    onDiagnostics: () -> Unit,
+    // Where the settings are written: the app's encrypted database; a screenshot test hands in one in memory.
+    repository: com.yaz.notes.data.SettingsRepository = AppGraph.settings,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val canLock = remember { AppLock.available(context) }
     val canUseBiometrics = remember { AppLock.biometricsAvailable(context) }
-    val repository = AppGraph.settings
 
     var dialog by rememberSaveable { mutableStateOf(OpenDialog.NONE) }
-    // The tile whose long press is open (its id), "" when none.
-    var tileId by rememberSaveable { mutableStateOf("") }
     var sectionId by rememberSaveable { mutableStateOf("appearance") }
     // On a phone every section starts folded; the one open stays open across a turn of the screen.
     var openId by rememberSaveable { mutableStateOf("") }
@@ -173,7 +176,7 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onDiagnostics: () 
     val page: @Composable (SettingsSection) -> Unit = { which ->
         SettingsSectionTitle(which.title)
         val list = tiles[which].orEmpty()
-        if (list.isNotEmpty()) SettingsTileGrid(list) { tileId = it.id }
+        if (list.isNotEmpty()) SettingsTileGrid(list)
     }
 
     // The window decides: a list and a page side by side from Medium up, as a phone held upright
@@ -216,7 +219,7 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onDiagnostics: () 
                         Spacer(Modifier.height(24.dp))
                         SettingsFoldedSections(sections, open = openSection, onOpen = { openId = it?.id.orEmpty() }) { which ->
                             val list = tiles[which].orEmpty()
-                            if (list.isNotEmpty()) SettingsTileGrid(list) { tileId = it.id }
+                            if (list.isNotEmpty()) SettingsTileGrid(list)
                         }
                         Spacer(Modifier.height(24.dp))
                         Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
@@ -224,10 +227,6 @@ fun SettingsScreen(settings: AppSettings, onBack: () -> Unit, onDiagnostics: () 
                 }
             }
         }
-    }
-
-    tiles.values.flatten().firstOrNull { it.id == tileId }?.let { tile ->
-        SettingsTileDialogs(tile, onDismiss = { tileId = "" })
     }
 
     when (dialog) {

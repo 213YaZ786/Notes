@@ -108,9 +108,11 @@ fun NotesListScreen(
     onSettings: () -> Unit,
     onOpen: (Long) -> Unit,
     onCreate: (NoteType) -> Unit,
+    // Where the notes come from: the app's encrypted database; a screenshot test hands in one over fixed notes,
+    // as Contacts' ListScreen takes `all = store.contacts`.
+    repository: com.yaz.notes.data.NoteRepository = AppGraph.notes,
 ) {
     val searchFocus = remember { FocusRequester() }
-    val repository = AppGraph.notes
     // Port of Now in Android's Loading state (NewsFeedUiState.Loading, used by ForYouScreen):
     // https://github.com/android/nowinandroid/blob/main/core/ui/src/main/kotlin/com/google/samples/apps/nowinandroid/core/ui/NewsFeed.kt
     // null means "not loaded yet", so the empty message waits for the first list. The state

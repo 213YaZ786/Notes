@@ -121,8 +121,9 @@ fun NoteEditorScreen(
     newType: NoteType,
     timestamp: NoteTimestamp,
     onClose: () -> Unit,
+    // Where the note comes from: the app's encrypted database; a screenshot test hands in one over fixed notes.
+    repository: com.yaz.notes.data.NoteRepository = AppGraph.notes,
 ) {
-    val repository = AppGraph.notes
     var loaded by remember(noteId) { mutableStateOf(noteId == 0L) }
     var original by remember(noteId) { mutableStateOf(Note(type = newType)) }
 
@@ -352,7 +353,8 @@ fun NoteEditorScreen(
 
     val background by animateColorAsState(
         targetValue = noteContainerColor(color),
-        animationSpec = spring(stiffness = 220f),
+        // A colour is an effect: Material 3 Expressive's default effects spring (MotionScheme).
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
         label = "note background",
     )
 
@@ -695,18 +697,14 @@ private fun StyleBar(
     ) {
         for (kind in STYLE_BUTTONS) {
             val on = active and kind.bit != 0
-            val outline = MaterialTheme.colorScheme.onSurfaceVariant
             Surface(
                 shape = CircleShape,
-                // Off, the button is an outline over the note's own colour,
-                // thick enough to be read as a button. On, it is filled with
-                // the palette's primary and cannot be mistaken for off.
+                // Material's outlined icon toggle button: off, its own outline over the note's colour;
+                // on, filled with the palette's primary and no outline (IconButtonDefaults'
+                // outlinedIconToggleButtonBorder, androidx material3 IconButton.kt).
                 color = if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
-                contentColor = if (on) MaterialTheme.colorScheme.onPrimary else outline,
-                border = BorderStroke(
-                    width = if (on) 0.dp else 2.dp,
-                    color = if (on) MaterialTheme.colorScheme.primary else outline,
-                ),
+                contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = androidx.compose.material3.IconButtonDefaults.outlinedIconToggleButtonBorder(enabled = true, checked = on),
                 modifier = Modifier
                     .size(44.dp)
                     // Not clickable: a clickable takes the focus, the text
@@ -1021,17 +1019,15 @@ private fun ColorRow(selected: NoteColor, onSelect: (NoteColor) -> Unit) {
             Surface(
                 shape = CircleShape,
                 color = noteContainerColor(option),
+                // No ring: the chosen colour carries its check. Only the default colour, the page's own tone,
+                // keeps Material's 1 dp outline (outlineVariant, as an outlined card's), or it would vanish.
+                border = if (option == NoteColor.DEFAULT) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .size(38.dp)
-                    .border(
-                        width = if (chosen) 3.dp else 1.dp,
-                        color = if (chosen) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.outlineVariant
-                        },
-                        shape = CircleShape,
-                    )
                     .clickable { onSelect(option) },
             ) {
                 if (chosen) {
