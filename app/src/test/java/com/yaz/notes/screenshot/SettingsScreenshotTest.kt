@@ -32,7 +32,6 @@ class SettingsScreenshotTest : ScreenshotBase() {
             captureAll(name, interact = open(section)) {
                 SettingsScreen(
                     settings = AppSettings(),
-                    onBack = {},
                     onDiagnostics = {},
                     repository = shelf.settings,
                 )

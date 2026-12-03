@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="tagline">Notes privées. Hors ligne. À vous.</string>
     <string name="opening">Ouverture</string>
-    <string name="open_failed">Notes ne peut pas ouvrir ses données sur cet appareil.</string>
+    <string name="open_failed">Notes n\'a pas pu ouvrir ses données</string>
+    <string name="action_try_again">Réessayer</string>
 
     <string name="action_back">Retour</string>
     <string name="action_refresh">Actualiser</string>
@@ -11,27 +11,28 @@
     <string name="action_clear">Effacer</string>
 
     <string name="diagnostics_title">Diagnostic</string>
-    <string name="diagnostics_empty">Rien d\'enregistré pour l\'instant. Ce journal ne contient jamais vos notes.</string>
+    <string name="diagnostics_empty">Rien dans le journal</string>
     <string name="diagnostics_copied">Journal copié</string>
     <string name="diagnostics_saved">Journal enregistré</string>
     <string name="diagnostics_save_failed">Impossible d\'enregistrer le journal</string>
 
     <string name="settings_title">Réglages</string>
     <string name="settings_lock">Verrouiller l\'application</string>
-    <string name="settings_lock_summary">Demander votre empreinte, votre visage ou le verrouillage de l\'écran avant d\'afficher les notes.</string>
-    <string name="settings_lock_unavailable">Configurez d\'abord un verrouillage d\'écran sur ce téléphone.</string>
+    <string name="settings_lock_summary">Empreinte, visage ou verrouillage de l\'écran avant les notes</string>
+    <string name="settings_lock_unavailable">Configurez d\'abord un verrouillage d\'écran sur ce téléphone</string>
     <string name="settings_timeout">Verrouiller après avoir quitté l\'application</string>
     <string name="settings_lock_method">Déverrouiller avec</string>
     <string name="settings_lock_method_biometric">Empreinte ou visage</string>
     <string name="settings_lock_method_code">Code de l\'écran</string>
-    <string name="settings_lock_method_none">Aucune empreinte ni visage sur ce téléphone.</string>
+    <string name="settings_lock_method_none">Aucune empreinte ni visage sur ce téléphone</string>
     <string name="settings_lock_now">Verrouiller maintenant</string>
 
     <string name="lock_locked">Verrouillé</string>
     <string name="lock_unlock">Déverrouiller</string>
+    <string name="lock_failed">Non déverrouillé</string>
     <string name="lock_prompt_title">Déverrouiller Notes</string>
-    <string name="lock_unavailable">Le déverrouillage est indisponible pour le moment.</string>
-    <string name="lock_prompt_description">Vos notes restent cachées jusqu\'au déverrouillage.</string>
+    <string name="lock_unavailable">Le déverrouillage est indisponible pour le moment</string>
+    <string name="lock_prompt_description">Vos notes restent cachées jusqu\'au déverrouillage</string>
 
     <string name="timeout_immediately">Immédiatement</string>
     <plurals name="timeout_seconds">
@@ -47,20 +48,20 @@
 
     <string name="settings_backup">Sauvegarde</string>
     <string name="backup_export">Enregistrer une sauvegarde chiffrée</string>
-    <string name="backup_export_summary">Un fichier, scellé par un mot de passe que vous choisissez. Gardez-le en lieu sûr.</string>
+    <string name="backup_export_summary">Un fichier scellé par votre mot de passe</string>
     <string name="backup_restore">Restaurer une sauvegarde</string>
-    <string name="backup_restore_summary">Ajoute les notes d\'une sauvegarde. Rien de ce qui est déjà là n\'est effacé.</string>
-    <string name="backup_working">Travail en cours. C\'est un peu long, le mot de passe est volontairement lent à devenir une clé.</string>
+    <string name="backup_restore_summary">Ajoute ses notes, n\'efface rien</string>
+    <string name="backup_working">En cours, le mot de passe prend un moment</string>
     <string name="backup_password">Mot de passe</string>
     <string name="backup_password_again">Mot de passe à nouveau</string>
-    <string name="backup_password_new">Choisissez un mot de passe. Sans lui, la sauvegarde ne s\'ouvre pas, pas même par nous.</string>
-    <string name="backup_password_open">Entrez le mot de passe de cette sauvegarde.</string>
-    <string name="backup_password_short">Au moins %d caractères.</string>
-    <string name="backup_password_mismatch">Les deux mots de passe sont différents.</string>
-    <string name="backup_done">Sauvegarde enregistrée : %1$d notes, %2$d fichiers.</string>
-    <string name="backup_failed">La sauvegarde n\'a pas pu être écrite.</string>
-    <string name="restore_done">Restauré : %1$d notes, %2$d fichiers.</string>
-    <string name="restore_failed">Rien n\'a été restauré. Mot de passe incorrect, ou fichier abîmé.</string>
+    <string name="backup_password_new">Sans ce mot de passe, la sauvegarde ne s\'ouvre pas</string>
+    <string name="backup_password_open">Mot de passe de cette sauvegarde</string>
+    <string name="backup_password_short">Au moins %d caractères</string>
+    <string name="backup_password_mismatch">Les deux mots de passe sont différents</string>
+    <string name="backup_done">Sauvegarde enregistrée : %1$d notes, %2$d fichiers</string>
+    <string name="backup_failed">La sauvegarde n\'a pas pu être écrite</string>
+    <string name="restore_done">Restauré : %1$d notes, %2$d fichiers</string>
+    <string name="restore_failed">Rien restauré, mot de passe incorrect ou fichier abîmé</string>
     <string name="action_menu">Ouvrir le menu</string>
     <string name="action_search">Rechercher</string>
     <string name="action_layout">Changer la disposition</string>
@@ -86,13 +87,10 @@
     <string name="search_trash">Rechercher dans la corbeille</string>
 
     <string name="empty_notes_title">Aucune note</string>
-    <string name="empty_notes">Touchez le bouton pour écrire votre première note.</string>
     <string name="empty_archive_title">Rien dans l\'archive</string>
-    <string name="empty_archive">Les notes archivées s\'affichent ici.</string>
     <string name="empty_trash_title">La corbeille est vide</string>
-    <string name="empty_trash">Une note laissée ici part définitivement après 30 jours.</string>
+    <string name="empty_label_title">Aucune note avec cette étiquette</string>
     <string name="empty_search_title">Aucun résultat</string>
-    <string name="empty_search">Aucune note ne correspond à ces mots.</string>
 
     <string name="editor_title">Titre</string>
     <string name="editor_body">Écrivez quelque chose</string>
@@ -113,26 +111,26 @@
     <string name="label_new">Nouvelle étiquette</string>
     <string name="label_add">Ajouter cette étiquette</string>
     <string name="drawer_labels">Étiquettes</string>
-    <string name="delete_forever_message">Ces notes et leurs fichiers partent définitivement. Rien ne les ramène.</string>
+    <string name="delete_forever_message">Ces notes et leurs fichiers partent définitivement</string>
     <string name="notally_import">Importer depuis Notally</string>
-    <string name="notally_import_summary">Lit un zip de sauvegarde fait par Notally. Vos notes sont ajoutées, rien d\'ici n\'est touché.</string>
-    <string name="notally_done">Importé : %1$d notes, %2$d fichiers.</string>
-    <string name="notally_failed">Rien n\'a été importé. Ce fichier ne ressemble pas à une sauvegarde Notally.</string>
+    <string name="notally_import_summary">Ajoute les notes d\'un zip de sauvegarde Notally</string>
+    <string name="notally_done">Importé : %1$d notes, %2$d fichiers</string>
+    <string name="notally_failed">Pas une sauvegarde Notally, rien importé</string>
     <string name="attachment_add">Ajouter une image</string>
     <string name="attachment_image">Image</string>
     <string name="attachment_audio">Enregistrement, %1$d min %2$d s</string>
     <string name="attachment_file">Fichier</string>
     <string name="attachment_remove">Supprimer</string>
-    <string name="attachment_no_player">La lecture des enregistrements viendra plus tard. Le fichier est conservé, chiffré.</string>
-    <string name="attachment_failed">Cette image n\'a pas pu être ajoutée.</string>
+    <string name="attachment_no_player">Lecture des enregistrements plus tard, le fichier est conservé</string>
+    <string name="attachment_failed">Cette image n\'a pas pu être ajoutée</string>
     <string name="settings_glass">Effets verre</string>
     <string name="settings_troubleshooting">Dépannage</string>
-    <string name="settings_glass_summary">Boutons et panneaux en verre liquide.</string>
+    <string name="settings_glass_summary">Boutons et panneaux en verre liquide</string>
     <string name="settings_lock_name">Verrouillage</string>
     <string name="settings_timestamp_name">Date des notes</string>
     <string name="settings_timeout_name">Délai</string>
     <string name="settings_lock_now_value">Tout de suite</string>
-    <string name="settings_lock_now_summary">Verrouille l\'application maintenant.</string>
+    <string name="settings_lock_now_summary">Verrouille l\'application maintenant</string>
     <string name="backup_export_name">Sauvegarder</string>
     <string name="backup_export_value">Fichier chiffré</string>
     <string name="backup_restore_name">Restaurer</string>
@@ -140,7 +138,6 @@
     <string name="notally_import_name">Notally</string>
     <string name="notally_import_value">Importer</string>
     <string name="backup_working_short">En cours</string>
-    <string name="settings_version">Version</string>
     <string name="settings_diagnostics_value">Journal d\'erreurs</string>
-    <string name="settings_diagnostics_summary">Le journal des erreurs, sans le contenu des notes. Copiez-le ou enregistrez-le pour signaler un problème.</string>
+    <string name="settings_diagnostics_summary">Le journal des erreurs, sans le contenu des notes</string>
 </resources>

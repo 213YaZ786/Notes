@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name" translatable="false">Notes</string>
-    <string name="tagline">Private notes. Offline. Yours.</string>
     <string name="opening">Opening</string>
-    <string name="open_failed">Notes cannot open its data on this device.</string>
+    <string name="open_failed">Notes could not open its data</string>
+    <string name="action_try_again">Try again</string>
 
     <string name="action_back">Back</string>
     <string name="action_refresh">Refresh</string>
@@ -12,19 +12,19 @@
     <string name="action_clear">Clear</string>
 
     <string name="diagnostics_title">Diagnostics</string>
-    <string name="diagnostics_empty">Nothing logged yet. This log never contains your notes.</string>
+    <string name="diagnostics_empty">Nothing logged</string>
     <string name="diagnostics_copied">Log copied</string>
     <string name="diagnostics_saved">Log saved</string>
     <string name="diagnostics_save_failed">Could not save the log</string>
 
     <string name="settings_title">Settings</string>
     <string name="settings_lock">Lock the app</string>
-    <string name="settings_lock_summary">Ask for your fingerprint, face or screen lock before showing notes.</string>
-    <string name="settings_lock_unavailable">Set a screen lock on this phone first.</string>
+    <string name="settings_lock_summary">Fingerprint, face or screen lock before the notes</string>
+    <string name="settings_lock_unavailable">Set a screen lock on this phone first</string>
     <string name="settings_lock_method">Unlock with</string>
     <string name="settings_lock_method_biometric">Fingerprint or face</string>
     <string name="settings_lock_method_code">Screen code</string>
-    <string name="settings_lock_method_none">No fingerprint or face on this phone.</string>
+    <string name="settings_lock_method_none">No fingerprint or face on this phone</string>
     <string name="settings_timeout">Lock after leaving the app</string>
     <string name="settings_lock_now">Lock now</string>
     <string name="settings_appearance">Appearance</string>
@@ -32,9 +32,10 @@
 
     <string name="lock_locked">Locked</string>
     <string name="lock_unlock">Unlock</string>
+    <string name="lock_failed">Not unlocked</string>
     <string name="lock_prompt_title">Unlock Notes</string>
-    <string name="lock_unavailable">Unlock is unavailable right now.</string>
-    <string name="lock_prompt_description">Your notes stay hidden until you unlock.</string>
+    <string name="lock_unavailable">Unlock is unavailable right now</string>
+    <string name="lock_prompt_description">Your notes stay hidden until you unlock</string>
 
     <string name="timeout_immediately">Immediately</string>
     <plurals name="timeout_seconds">
@@ -51,7 +52,7 @@
     <string name="settings_timestamp_numeric">19/09/2026</string>
     <string name="settings_timestamp_relative">3 days ago</string>
     <string name="settings_timestamp_hijri">Hijri calendar</string>
-    <string name="settings_timestamp_hijri_summary">Umm al-Qura, the arithmetic calendar. A day out from a local sighting is normal.</string>
+    <string name="settings_timestamp_hijri_summary">Umm al-Qura, may differ a day from a local sighting</string>
     <string name="stamp_just_now">Just now</string>
     <plurals name="stamp_minutes">
         <item quantity="one">%d minute ago</item>
@@ -78,20 +79,20 @@
 
     <string name="settings_backup">Backup</string>
     <string name="backup_export">Save an encrypted backup</string>
-    <string name="backup_export_summary">One file, sealed with a password you choose. Keep it somewhere safe.</string>
+    <string name="backup_export_summary">One file sealed with your password</string>
     <string name="backup_restore">Restore a backup</string>
-    <string name="backup_restore_summary">Adds the notes of a backup. Nothing already here is erased.</string>
-    <string name="backup_working">Working. This takes a moment, the password is deliberately slow to turn into a key.</string>
+    <string name="backup_restore_summary">Adds its notes, erases nothing</string>
+    <string name="backup_working">Working, the password takes a moment</string>
     <string name="backup_password">Password</string>
     <string name="backup_password_again">Password again</string>
-    <string name="backup_password_new">Choose a password. Without it the backup cannot be opened, not even by us.</string>
-    <string name="backup_password_open">Enter the password of this backup.</string>
-    <string name="backup_password_short">At least %d characters.</string>
-    <string name="backup_password_mismatch">The two passwords differ.</string>
-    <string name="backup_done">Backup saved: %1$d notes, %2$d files.</string>
-    <string name="backup_failed">The backup could not be written.</string>
-    <string name="restore_done">Restored: %1$d notes, %2$d files.</string>
-    <string name="restore_failed">Nothing was restored. Wrong password, or the file is damaged.</string>
+    <string name="backup_password_new">Without this password the backup cannot be opened</string>
+    <string name="backup_password_open">Password of this backup</string>
+    <string name="backup_password_short">At least %d characters</string>
+    <string name="backup_password_mismatch">The two passwords differ</string>
+    <string name="backup_done">Backup saved: %1$d notes, %2$d files</string>
+    <string name="backup_failed">The backup could not be written</string>
+    <string name="restore_done">Restored: %1$d notes, %2$d files</string>
+    <string name="restore_failed">Nothing restored, wrong password or damaged file</string>
     <string name="action_menu">Open the menu</string>
     <string name="action_search">Search</string>
     <string name="action_layout">Change the layout</string>
@@ -117,13 +118,10 @@
     <string name="search_trash">Search the trash</string>
 
     <string name="empty_notes_title">No notes yet</string>
-    <string name="empty_notes">Tap the button to write your first note.</string>
     <string name="empty_archive_title">Nothing archived</string>
-    <string name="empty_archive">Archived notes show here.</string>
-    <string name="empty_trash_title">Trash is empty</string>
-    <string name="empty_trash">Notes left here go for good after 30 days.</string>
+    <string name="empty_trash_title">The trash is empty</string>
+    <string name="empty_label_title">No note with this label</string>
     <string name="empty_search_title">Nothing found</string>
-    <string name="empty_search">No note matches those words.</string>
 
     <string name="editor_title">Title</string>
     <string name="editor_body">Write something</string>
@@ -144,34 +142,34 @@
     <string name="label_new">New label</string>
     <string name="label_add">Add this label</string>
     <string name="drawer_labels">Labels</string>
-    <string name="delete_forever_message">These notes and their files go for good. Nothing brings them back.</string>
+    <string name="delete_forever_message">These notes and their files go for good</string>
     <string name="notally_import">Import from Notally</string>
-    <string name="notally_import_summary">Reads a backup zip made by Notally. Your notes are added, nothing here is touched.</string>
-    <string name="notally_done">Imported: %1$d notes, %2$d files.</string>
-    <string name="notally_failed">Nothing was imported. This file does not look like a Notally backup.</string>
+    <string name="notally_import_summary">Adds the notes of a Notally backup zip</string>
+    <string name="notally_done">Imported: %1$d notes, %2$d files</string>
+    <string name="notally_failed">Not a Notally backup, nothing imported</string>
     <string name="attachment_add">Add a picture</string>
     <string name="attachment_image">Picture</string>
     <string name="attachment_audio">Recording, %1$d min %2$d s</string>
     <string name="attachment_file">File</string>
     <string name="attachment_remove">Remove</string>
-    <string name="attachment_no_player">Playing recordings comes later. The file is kept, encrypted.</string>
-    <string name="attachment_failed">That picture could not be added.</string>
+    <string name="attachment_no_player">Recordings play in a later version, the file is kept</string>
+    <string name="attachment_failed">That picture could not be added</string>
     <string name="action_export">Export</string>
     <string name="action_empty_trash">Empty the trash</string>
-    <string name="empty_trash_message">Every note in the trash goes for good, with its files. Nothing brings them back.</string>
+    <string name="empty_trash_message">Every note in the trash goes for good, with its files</string>
     <string name="export_title">Export as</string>
     <string name="export_txt">Plain text (.txt)</string>
     <string name="export_markdown">Markdown (.md)</string>
-    <string name="export_done">Exported.</string>
-    <string name="export_failed">That export could not be written.</string>
+    <string name="export_done">Exported</string>
+    <string name="export_failed">That export could not be written</string>
     <string name="settings_glass">Glass effects</string>
     <string name="settings_troubleshooting">Troubleshooting</string>
-    <string name="settings_glass_summary">Buttons and panes in liquid glass.</string>
+    <string name="settings_glass_summary">Buttons and panes in liquid glass</string>
     <string name="settings_lock_name">App lock</string>
     <string name="settings_timestamp_name">Note date</string>
     <string name="settings_timeout_name">Lock delay</string>
     <string name="settings_lock_now_value">At once</string>
-    <string name="settings_lock_now_summary">Locks the app now.</string>
+    <string name="settings_lock_now_summary">Locks the app now</string>
     <string name="backup_export_name">Save backup</string>
     <string name="backup_export_value">Encrypted file</string>
     <string name="backup_restore_name">Restore</string>
@@ -179,7 +177,6 @@
     <string name="notally_import_name">Notally</string>
     <string name="notally_import_value">Import</string>
     <string name="backup_working_short">Working</string>
-    <string name="settings_version">Version</string>
     <string name="settings_diagnostics_value">Error log</string>
-    <string name="settings_diagnostics_summary">The log of errors, with no note content. Copy or save it to report a problem.</string>
+    <string name="settings_diagnostics_summary">The error log, with no note content</string>
 </resources>

@@ -3,16 +3,14 @@ package com.yaz.notes.ui.notes
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.Color
 import com.yaz.notes.model.NoteColor
+import com.yaz.notes.ui.glass.GlassLook
 import com.yaz.notes.ui.glass.LocalGlass
 import com.yaz.notes.ui.glass.glassZone
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,7 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,22 +31,25 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.ColorUtils
 import com.yaz.notes.R
 import com.yaz.notes.model.AttachmentKind
 import com.yaz.notes.model.Note
 import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.model.NoteType
+import com.yaz.notes.ui.component.rememberGroupLabelSize
 import com.yaz.notes.ui.theme.noteContainerColor
-import com.yaz.notes.ui.theme.noteContentColor
-import com.yaz.notes.ui.theme.noteOutlineColor
 import kotlinx.coroutines.launch
 
 private const val PREVIEW_LINES = 8
@@ -74,6 +77,7 @@ fun NoteCard(
     // Scale and tilt are spatial, so they ride Material 3 Expressive's spatial springs (MotionScheme,
     // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MotionScheme.kt#expressive):
     // the default one for the settle, the fast one for each step of the shake.
+    // not ported: expressive (the theme already builds it, NotesTheme; the card reads it through MaterialTheme.motionScheme).
     val motion = MaterialTheme.motionScheme
     val settle = motion.defaultSpatialSpec<Float>()
     val shake = motion.fastSpatialSpec<Float>()
@@ -109,6 +113,10 @@ fun NoteCard(
         note.color == NoteColor.DEFAULT -> Modifier.glassZone(shape, glass)
         else -> Modifier.glassZone(shape, glass).background(tint.copy(alpha = NOTE_WASH), shape)
     }
+    // Every word, icon and box on the card takes the theme's text colour that stands out from the ground the card
+    // really paints, by day and by night, glass on or off.
+    val ground = noteGround(tint, plain = note.color == NoteColor.DEFAULT, look = glass)
+    val font = getContrastFontColor(ground, MaterialTheme.colorScheme)
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -121,7 +129,7 @@ fun NoteCard(
         shape = shape,
         colors = CardDefaults.cardColors(
             containerColor = if (glass != null) Color.Transparent else tint,
-            contentColor = noteContentColor(),
+            contentColor = font,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(SELECTED_OUTLINE, borderColor),
@@ -140,12 +148,11 @@ fun NoteCard(
         ) {
             NoteStamp(at = note.createdAt, format = timestamp)
             if (note.title.isNotBlank()) {
-                Text(
+                // The title takes the lines it needs and the card grows with it; a word too long for the line
+                // shrinks, last, never under 14 sp.
+                WrappedName(
                     text = note.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 )
             }
             when (note.type) {
@@ -153,11 +160,12 @@ fun NoteCard(
                     Text(
                         // The preview carries the styles too, otherwise a
                         // note reads differently on the wall and in the
-                        // editor.
+                        // editor. A link keeps its underline in the card's
+                        // text colour, so it reads on every ground.
                         text = annotate(
                             text = note.body,
                             spans = note.spans,
-                            linkColor = MaterialTheme.colorScheme.primary,
+                            linkColor = font,
                         ),
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = PREVIEW_LINES,
@@ -167,12 +175,10 @@ fun NoteCard(
                 NoteType.LIST -> ListPreview(note)
             }
             if (note.labels.isNotEmpty()) {
-                Text(
+                // A label's name is never cut: the names wrap under one another.
+                WrappedName(
                     text = note.labels.joinToString(separator = "   "),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -181,18 +187,13 @@ fun NoteCard(
 
 /**
  * The creation date, above everything else on the card. Nothing is drawn
- * when the format is off or the note carries no date.
+ * when the format is off or the note carries no date. It wraps and is
+ * never cut.
  */
 @Composable
 private fun NoteStamp(at: Long, format: NoteTimestamp) {
     val text = stampText(at = at, format = format) ?: return
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    WrappedName(text = text, style = MaterialTheme.typography.labelSmall)
 }
 
 @Composable
@@ -207,7 +208,7 @@ private fun ListPreview(note: Note) {
                     ),
                     contentDescription = null,
                     modifier = Modifier.size(14.dp).padding(end = 0.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = LocalContentColor.current,
                 )
                 Text(
                     text = item.body,
@@ -224,8 +225,76 @@ private fun ListPreview(note: Note) {
             Text(
                 text = pluralStringResource(R.plurals.more_items, rest, rest),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/**
+ * The colour of everything written on a note: the theme's text colour that stands out from the note's ground,
+ * as NotallyX's getContrastFontColor picks R.color.TextDark on a light ground and R.color.TextLight on a dark one.
+ * Here both colours come from the theme, never a fixed black or white: onSurface and inverseOnSurface, one dark and
+ * one light in either scheme (Material pairs inverseOnSurface with inverseSurface, the other scheme's ground), so a
+ * light note by night takes the night scheme's dark text and a dark note by day its light one.
+ * Ported from https://github.com/PhilKes/NotallyX/blob/main/app/src/main/java/com/philkes/notallyx/presentation/UiExtensions.kt#getContrastFontColor
+ * not ported: Context and ContextCompat.getColor (the colours are the Compose theme's), getSlightContrastColor (no
+ * tinted outline on a card here).
+ */
+internal fun getContrastFontColor(backgroundColor: Color, scheme: ColorScheme): Color {
+    val textDark = if (scheme.onSurface.luminanceOf() <= scheme.inverseOnSurface.luminanceOf()) scheme.onSurface else scheme.inverseOnSurface
+    val textLight = if (textDark == scheme.onSurface) scheme.inverseOnSurface else scheme.onSurface
+    return if (isLightColor(backgroundColor, textDark, textLight)) textDark else textLight
+}
+
+/**
+ * NotallyX's isLightColor, analysed and improved: NotallyX calls a ground light above a luminance of 0.5
+ * (ColorUtils.calculateLuminance), which gives light text on a mid ground near 0.3 at under 2:1 (a pale note washed
+ * over the night's glass). Here a ground is light when the dark text reads better on it than the light text,
+ * measured by ColorUtils.calculateContrast, the WCAG 2 ratio.
+ * Ported from https://github.com/PhilKes/NotallyX/blob/main/app/src/main/java/com/philkes/notallyx/presentation/UiExtensions.kt#isLightColor
+ */
+internal fun isLightColor(backgroundColor: Color, textDark: Color, textLight: Color): Boolean =
+    contrastOf(textDark, backgroundColor) >= contrastOf(textLight, backgroundColor)
+
+/** The WCAG 2 contrast of [text] on an opaque [backgroundColor], androidx core's ColorUtils.calculateContrast. */
+internal fun contrastOf(text: Color, backgroundColor: Color): Double =
+    ColorUtils.calculateContrast(text.toArgb(), backgroundColor.copy(alpha = 1f).toArgb())
+
+private fun Color.luminanceOf(): Double = ColorUtils.calculateLuminance(toArgb())
+
+/**
+ * The ground a note's words sit on, as the card and the editor's zones paint it, the colour NotallyX hands to
+ * getContrastFontColor (the note's own background). Glass off: the note's colour itself. Quiet glass on: the zone's
+ * tint over the page's ground, then the note's colour washed over it at [NOTE_WASH] ([plain]: a note with no colour
+ * keeps the clear zone). The halos of the page are left out; the contrast test checks the text over each of them too.
+ */
+internal fun noteGround(tint: Color, plain: Boolean, look: GlassLook?): Color {
+    if (look == null) return tint.copy(alpha = 1f)
+    val zone = look.zoneTint.compositeOver(look.ground)
+    return if (plain) zone else tint.copy(alpha = NOTE_WASH).compositeOver(zone)
+}
+
+/**
+ * A name that wraps between words and is never cut: its one word too long for the line shrinks, last, to the size
+ * at which it fits, never under ReadableMinSize (the kit's rememberGroupLabelSize asked of one label), and only then
+ * breaks. Frontr's folder rows draw the folder's name as a Text with no maxLines, so a long name takes the lines it
+ * needs and the row grows with it (FolderBody's name); the shrinking of a single long word is the kit's ladder.
+ * Ported from https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FoldersScreen
+ * not ported: FoldersScreen, FoldersContent, FolderZone and the rest of FolderBody (the chevron, the count of
+ * subreddits, the folder's accounts), NameDialog (Reddit folders, which Notes has none of).
+ */
+@Composable
+internal fun WrappedName(
+    text: String,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    textAlign: TextAlign? = null,
+) {
+    BoxWithConstraints(modifier) {
+        val size = rememberGroupLabelSize(listOf(text), style, maxWidth)
+        // The line height follows the size, or a shrunk name keeps the gaps of the larger one between its lines.
+        val lineHeight = if (style.lineHeight.isSp && style.fontSize.isSp && size.isSp) style.lineHeight * (size.value / style.fontSize.value) else style.lineHeight
+        Text(text, style = style.copy(fontSize = size, lineHeight = lineHeight), color = color, textAlign = textAlign)
     }
 }

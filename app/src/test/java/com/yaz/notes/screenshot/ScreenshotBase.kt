@@ -123,6 +123,10 @@ abstract class ScreenshotBase {
         (if (plain) devices.take(1) else devices).forEach { (device, qualifiers) ->
             RuntimeEnvironment.setQualifiers(qualifiers)
             listOf(false, true).forEach { night ->
+                // By night the configuration is night too (Robolectric's "+night" qualifier on top of the device's), so
+                // what reads isSystemInDarkTheme (the notes' colours) draws as the app does by night.
+                RuntimeEnvironment.setQualifiers(qualifiers)
+                if (night) RuntimeEnvironment.setQualifiers("+night")
                 // The activity keeps the saved state of the screen drawn before (a section opened, a scroll): a key per
                 // picture gives each its own, so a tap in one does not decide the next.
                 val picture = pictures++

@@ -2,6 +2,7 @@ package com.yaz.notes.ui
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -41,10 +42,8 @@ import com.yaz.notes.navigation.LocalReadableInset
 import com.yaz.notes.navigation.WidthClass
 import com.yaz.notes.security.AppLock
 import com.yaz.notes.ui.component.ChoiceDialog
-import com.yaz.notes.ui.component.FloatingAction
 import com.yaz.notes.ui.component.FloatingFrame
 import com.yaz.notes.ui.component.FloatingTop
-import com.yaz.notes.ui.component.LargeTitle
 import com.yaz.notes.ui.component.SettingsActionTile
 import com.yaz.notes.ui.component.SettingsFoldedSections
 import com.yaz.notes.ui.component.SettingsHeaderSpacer
@@ -75,7 +74,6 @@ private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT }
 @Composable
 fun SettingsScreen(
     settings: AppSettings,
-    onBack: () -> Unit,
     onDiagnostics: () -> Unit,
     // Where the settings are written: the app's encrypted database; a screenshot test hands in one in memory.
     repository: com.yaz.notes.data.SettingsRepository = AppGraph.settings,
@@ -98,7 +96,6 @@ fun SettingsScreen(
     val security = SettingsSection("security", stringResource(R.string.settings_security), SettingsIcons.Lock)
     val backup = SettingsSection("backup", stringResource(R.string.settings_backup), ImageVector.vectorResource(R.drawable.ic_export))
     val troubleshooting = SettingsSection("troubleshooting", stringResource(R.string.settings_troubleshooting), ImageVector.vectorResource(R.drawable.ic_bug))
-    val backIcon = ImageVector.vectorResource(R.drawable.ic_back)
     val sections = listOf(appearance, security, backup, troubleshooting)
     val section = sections.first { it.id == sectionId }
     val openSection = sections.firstOrNull { it.id == openId }
@@ -164,10 +161,12 @@ fun SettingsScreen(
                 summary = stringResource(R.string.settings_diagnostics_summary),
                 onClick = onDiagnostics
             ),
-            // The version, as SMS's "version" tile: no onClick, a tap shows the text too.
+            // The version opens nothing, so it is no tile: the kit's SettingsTileGrid draws it after the tiles as
+            // plain centred text (SettingsTileText, a tile with no onClick), as Frontr's About ends.
             SettingsActionTile(
-                id = "version", name = stringResource(R.string.settings_version), title = stringResource(R.string.settings_version),
-                icon = SettingsIcons.Info, value = BuildConfigInfo.VERSION, summary = "Notes " + BuildConfigInfo.VERSION
+                id = "version", name = stringResource(R.string.app_name),
+                title = stringResource(R.string.app_name) + " " + BuildConfigInfo.VERSION,
+                icon = SettingsIcons.Info, value = BuildConfigInfo.VERSION, summary = ""
             )
         )
     )
@@ -184,22 +183,24 @@ fun SettingsScreen(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = WidthClass.of(maxWidth) != WidthClass.COMPACT
         CompositionLocalProvider(LocalReadableInset provides if (wide) 0.dp else LocalReadableInset.current) {
-            // The header as SMS's Settings has it (feature/settings/SettingsScreen.kt): Modules' FloatingFrame
-            // with a back FloatingAction in FloatingTop and the large centred title that folds with the scroll.
+            // The title never moves (no scroll behaviour), the sections fade under it (softEdge); no back arrow, the
+            // system back leaves (NotesRoot's BackHandler); no large title (Frontr's point 50).
+            // Ported from https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
+            // not ported: the rest of Frontr's SettingsScreen (its feeds, accounts, refresh, updates and notification
+            // tiles, the dock's padding), keepPlaceTile, appearanceTiles, sectionTiles, updatesLabel, autoDownloadLabel,
+            // keepLabel, RefreshDialog, startTabLabel, themeLabel, intervalLabel, redditLinksEnabled,
+            // openNotificationSettings, openLinkSettings (Reddit's settings, which Notes has none of).
             FloatingFrame(
                 bottom = 0.dp,
                 scroll = if (wide) detailScroll else compactScroll,
-                top = {
-                    FloatingTop(
-                        stringResource(R.string.settings_title),
-                        leading = { FloatingAction(backIcon, stringResource(R.string.action_back), onBack) }
-                    )
-                },
-                largeTitle = LargeTitle(stringResource(R.string.settings_title))
+                softEdge = true,
+                // "Settings" small and centred on the top line: the sections start 16 dp under it.
+                top = { FloatingTop(stringResource(R.string.settings_title)) }
             ) { padding ->
                 if (wide) {
                     SettingsListDetail(
-                        padding = padding,
+                        // SettingsListDetail adds its own 24 dp: 8 dp less in the header gives the 16.
+                        padding = PaddingValues(top = (padding.calculateTopPadding() - 8.dp).coerceAtLeast(0.dp)),
                         sections = sections,
                         section = section,
                         onSection = { sectionId = it.id },
@@ -216,7 +217,7 @@ fun SettingsScreen(
                             .padding(horizontal = LocalReadableInset.current)
                     ) {
                         SettingsHeaderSpacer(padding)
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(16.dp))
                         SettingsFoldedSections(sections, open = openSection, onOpen = { openId = it?.id.orEmpty() }) { which ->
                             val list = tiles[which].orEmpty()
                             if (list.isNotEmpty()) SettingsTileGrid(list)

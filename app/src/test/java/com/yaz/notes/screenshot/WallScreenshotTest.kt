@@ -39,9 +39,14 @@ class WallScreenshotTest : ScreenshotBase() {
         label: String? = null,
         query: String = "",
         columns: Int = 2,
+        colours: Boolean = false,
     ) {
         val context = compose.activity.applicationContext
-        val shelf = if (full) Shelf.full(context) else Shelf.empty(context)
+        val shelf = when {
+            colours -> Shelf.colours(context)
+            full -> Shelf.full(context)
+            else -> Shelf.empty(context)
+        }
         try {
             captureAll(name, interact = shows(ready)) {
                 NotesListScreen(
@@ -88,14 +93,25 @@ class WallScreenshotTest : ScreenshotBase() {
     fun trash() = wall("wall_trash", "Meeting moved", folder = Folder.DELETED)
 
     @Test
-    fun trashEmpty() = wall("wall_trash_empty", "Trash is empty", full = false, folder = Folder.DELETED)
+    fun trashEmpty() = wall("wall_trash_empty", "The trash is empty", full = false, folder = Folder.DELETED)
 
     @Test
     fun label() = wall("wall_label", "Short body", label = "Work")
 
-    // A label no note carries yet: the page shows the notes' empty state.
+    // A label no note carries yet: the page shows the label's own empty state.
     @Test
-    fun labelEmpty() = wall("wall_label_empty", "No notes yet", label = "Ideas")
+    fun labelEmpty() = wall("wall_label_empty", "No note with this label", label = "Ideas")
+
+    // One note of each colour, by day and by night, glass on and off, at 200 % and 360 dp, the 60-letter one-word
+    // title first. As Frontr's PostCardScreenshotTest, fixed data handed to the real screen
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun colours() = wall("wall_colours", "Coral", colours = true)
+
+    // The same notes in one column, each card the window's width.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun coloursList() = wall("wall_colours_list", "Coral", colours = true, columns = 1)
 
     @Test
     fun search() = wall("wall_search", "Garden plan", query = "garden")

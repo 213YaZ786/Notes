@@ -1,7 +1,5 @@
 package com.yaz.notes.diagnostics
 
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.graphics.Color
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -11,40 +9,55 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.BottomAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yaz.notes.BuildConfigInfo
 import com.yaz.notes.R
+import com.yaz.notes.navigation.LocalReadableInset
+import com.yaz.notes.ui.component.BoldButton
+import com.yaz.notes.ui.component.FloatingFrame
+import com.yaz.notes.ui.component.FloatingTop
+import com.yaz.notes.ui.component.PageGutter
 import java.time.ZoneId
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The log of errors, for reporting a problem. "Diagnostics" bare and pinned at the top, no bar and no back arrow
+ * (the system back returns to Settings, NotesRoot's BackHandler); the log scrolls under the title and fades out
+ * (FloatingFrame's softEdge, as Settings), its actions the first row of the list, Clear in the error colour.
+ * As Frontr's SearchScreen: the list a LazyColumn on listState, its content padded by the readable inset and the
+ * header's padding, its first row the page's controls (item "field" there, "actions" here), one line for a state
+ * (the hint) centred under it, then the rows.
+ * Ported from https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/search/SearchScreen.kt#SearchScreen
+ * not ported: SearchScreen's view model, downloader and settings, FloatingTopBar and its scroll behaviour (the bare
+ * pinned FloatingTop instead, the user 2026-12-02), GlassSearchField and its Clear, the media viewer, the count of
+ * results and the PostCards (Frontr's search of saved posts, which Diagnostics has none of).
+ */
 @Composable
-fun DiagnosticsScreen(onBack: () -> Unit) {
+fun DiagnosticsScreen() {
     val context = LocalContext.current
     var entries by remember { mutableStateOf(Diagnostics.log.snapshot()) }
     val refresh = { entries = Diagnostics.log.snapshot() }
@@ -53,73 +66,72 @@ fun DiagnosticsScreen(onBack: () -> Unit) {
         ActivityResultContracts.CreateDocument("text/plain"),
     ) { uri -> if (uri != null) saveTo(context, uri) }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = Color.Transparent,
-        topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.diagnostics_title)) },
-                // Every title in the accent (the user, 2026-10-31), as Modules' SettingsSectionTitle.
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent, titleContentColor = MaterialTheme.colorScheme.primary),
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_back),
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
-                actions = {
-                    TextButton(onClick = refresh) { Text(stringResource(R.string.action_refresh)) }
-                },
-            )
-        },
-        bottomBar = {
-            BottomAppBar {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+    val listState = rememberLazyListState()
+    FloatingFrame(
+        bottom = 0.dp,
+        scroll = listState,
+        softEdge = true,
+        top = { FloatingTop(stringResource(R.string.diagnostics_title)) },
+    ) { padding ->
+        // One line, only for a state: nothing logged.
+        val hint = if (entries.isEmpty()) stringResource(R.string.diagnostics_empty) else null
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            // Horizontal padding rather than a narrower list, so a drag in the margins of a wide window scrolls
+            // too; the list starts 16 dp under the title, as Settings' sections.
+            contentPadding = PaddingValues(
+                start = LocalReadableInset.current,
+                end = LocalReadableInset.current,
+                top = padding.calculateTopPadding() + 16.dp,
+            ),
+        ) {
+            // The actions are the first row of the list, centred, wrapping on a narrow phone or at 200 %.
+            item(key = "actions") {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = PageGutter),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    TextButton(onClick = { copyAll(context) }) {
-                        Text(stringResource(R.string.action_copy_all))
-                    }
-                    TextButton(onClick = { saveLauncher.launch(FILE_NAME) }) {
-                        Text(stringResource(R.string.action_save_txt))
-                    }
-                    TextButton(onClick = {
+                    BoldButton(onClick = refresh) { Text(stringResource(R.string.action_refresh)) }
+                    BoldButton(onClick = { copyAll(context) }) { Text(stringResource(R.string.action_copy_all)) }
+                    BoldButton(onClick = { saveLauncher.launch(FILE_NAME) }) { Text(stringResource(R.string.action_save_txt)) }
+                    // Clear wipes the log: the destructive one, in the error colour.
+                    BoldButton(onClick = {
                         Diagnostics.log.clear()
                         refresh()
                     }) {
-                        Text(stringResource(R.string.action_clear))
+                        Text(stringResource(R.string.action_clear), color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
-        },
-    ) { insets ->
-        if (entries.isEmpty()) {
-            Text(
-                text = stringResource(R.string.diagnostics_empty),
-                modifier = Modifier.padding(insets).padding(24.dp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            val zone = remember { ZoneId.systemDefault() }
-            LazyColumn(modifier = Modifier.fillMaxSize().padding(insets)) {
-                items(entries.asReversed()) { entry ->
+            if (hint != null) {
+                item(key = "status") {
                     Text(
-                        text = DiagnosticLog.formatEntry(entry, zone),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
-                        color = if (entry.level == Level.INFO) {
-                            MaterialTheme.colorScheme.onSurface
-                        } else {
-                            MaterialTheme.colorScheme.error
-                        },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        hint,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
                     )
-                    HorizontalDivider()
                 }
             }
+            val zone = ZoneId.systemDefault()
+            // Lines set apart by space, never a separator line.
+            items(entries.asReversed()) { entry ->
+                Text(
+                    text = DiagnosticLog.formatEntry(entry, zone),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (entry.level == Level.INFO) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    modifier = Modifier.padding(horizontal = PageGutter, vertical = 8.dp),
+                )
+            }
+            item(key = "bottom") { Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars)) }
         }
     }
 }

@@ -82,10 +82,12 @@ fun LockScreen(method: LockMethod, onUnlocked: () -> Unit) {
             Button(onClick = { ask() }, modifier = Modifier.padding(top = 24.dp)) {
                 Text(stringResource(R.string.lock_unlock))
             }
-            message?.let { reason ->
+            // A failed or cancelled unlock says so in one line of the app's own words, never the system's error
+            // text, which names sensors and error codes.
+            if (message != null) {
                 Text(
-                    text = reason.toString(),
-                    style = MaterialTheme.typography.bodySmall,
+                    text = stringResource(R.string.lock_failed),
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                     textAlign = TextAlign.Center,
                     modifier = Modifier.padding(top = 16.dp),

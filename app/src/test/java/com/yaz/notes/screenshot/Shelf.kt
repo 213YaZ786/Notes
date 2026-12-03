@@ -39,7 +39,52 @@ internal class Shelf private constructor(val database: NotesDatabase) {
     var colouredId = 0L
         private set
 
+    // One note of each colour, for the wall and the editor of every colour.
+    val colourIds = mutableMapOf<NoteColor, Long>()
+
+    // The note whose title is one word of 60 letters.
+    var longWordId = 0L
+        private set
+
     fun close() = database.close()
+
+    // A note of each of Notes' twelve colours, its title the colour's name, one with labels and one a checklist so
+    // the date, the labels and the boxes are drawn on every ground too; then the 60-letter one-word title. Written
+    // as seed above, into Room's in-memory database for tests (createDb):
+    // https://developer.android.com/training/data-storage/room/testing-db
+    private fun seedColours() = runBlocking {
+        val day = 24L * 3600 * 1000
+        NoteColor.entries.forEachIndexed { i, colour ->
+            val name = colour.name.lowercase().replaceFirstChar { it.uppercase() }
+            colourIds[colour] = notes.importNote(
+                if (i % 3 == 2) {
+                    Note(
+                        type = NoteType.LIST,
+                        title = name,
+                        items = listOf(ListItem("Olive oil", checked = true), ListItem("Mint tea")),
+                        color = colour,
+                        createdAt = FIXED_NOW - i * day, modifiedAt = FIXED_NOW - i * day,
+                    )
+                } else {
+                    Note(
+                        title = name,
+                        body = "Water the fig tree early, before the heat.",
+                        labels = if (i % 3 == 1) listOf("Family", "Travel") else emptyList(),
+                        color = colour,
+                        createdAt = FIXED_NOW - i * day, modifiedAt = FIXED_NOW - i * day,
+                    )
+                },
+            )
+        }
+        longWordId = notes.importNote(
+            Note(
+                title = LONG_WORD,
+                body = "A title of one word longer than the line.",
+                // The newest, so it is the first card of the wall.
+                createdAt = FIXED_NOW + day, modifiedAt = FIXED_NOW + day,
+            ),
+        )
+    }
 
     private fun seed() = runBlocking {
         val day = 24L * 3600 * 1000
@@ -175,6 +220,15 @@ internal class Shelf private constructor(val database: NotesDatabase) {
 
         /** No note at all: the empty pages. */
         fun empty(context: Context): Shelf = Shelf(open(context))
+
+        /**
+         * One note of each colour and the one-word title of 60 letters, as full and empty above (Room's createDb,
+         * https://developer.android.com/training/data-storage/room/testing-db).
+         */
+        fun colours(context: Context): Shelf = Shelf(open(context)).also { it.seedColours() }
+
+        // One word of 60 letters, longer than any card's or editor's line at the title's size.
+        const val LONG_WORD = "Pneumonoultramicroscopicsilicovolcanoconiosisandhippopotamus"
 
         // Plain English words, the same on every run, [count] of them in sentences of twelve.
         private fun longText(count: Int): String {

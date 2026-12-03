@@ -780,7 +780,10 @@ private fun StyledEditorField(
     style: androidx.compose.ui.text.TextStyle,
     modifier: Modifier = Modifier,
 ) {
-    val linkColor by rememberUpdatedState(MaterialTheme.colorScheme.primary)
+    // Links, text, cursor and placeholder take the zone's text colour (EditorZone), the one that stands out
+    // from the note's ground.
+    val font = androidx.compose.material3.LocalContentColor.current
+    val linkColor by rememberUpdatedState(font)
     val spansNow by rememberUpdatedState(spans)
     // One object for the field's life: BasicTextField rebuilds its transformed state when the
     // OutputTransformation changes. It reads the snapshot state above and the spans, so it
@@ -788,6 +791,7 @@ private fun StyledEditorField(
     // Port of androidx text/input/OutputTransformation.kt (TextFieldBuffer.addStyle) and
     // the BasicTextFieldAnnotatedOutputTransformationSample:
     // https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/input/OutputTransformation.kt
+    // not ported: transformOutput (the interface's one method, which the OutputTransformation lambda below implements).
     // Replaces SpanTransformation (a VisualTransformation of the legacy field); the ranges
     // come from StyledText.kt's annotate and are clamped to the buffer.
     val outputTransformation = remember {
@@ -804,13 +808,14 @@ private fun StyledEditorField(
         state = state,
         modifier = modifier,
         inputTransformation = inputTransformation,
-        textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        textStyle = style.copy(color = font),
+        cursorBrush = SolidColor(font),
         outputTransformation = outputTransformation,
         // The decorator takes the padding and the placeholder (BasicTextField decorator,
         // https://developer.android.com/develop/ui/compose/text/user-input). Min constraints
         // pass down so the inner field fills the zone, even for an empty note: writing
         // starts wherever the finger lands.
+        // not ported: alities, ality, ally, s_1 (words and anchors of the guide's page, no code of it is left out).
         decorator = TextFieldDecorator { innerTextField ->
             Box(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -820,7 +825,7 @@ private fun StyledEditorField(
                     Text(
                         text = placeholder,
                         style = style,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = font,
                     )
                 }
                 innerTextField()
@@ -845,44 +850,56 @@ private fun EditorField(
     // https://developer.android.com/develop/ui/compose/text/user-input).
     //
     // The placeholder leaves the field once it is focused, so the cursor never sits over it: Material 3's
-    // rule, the in-field label is shown only while the field is empty and not focused (TextFieldImpl.kt:
-    // interactionSource.collectIsFocusedAsState()),
-    // https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/TextFieldImpl.kt
+    // rule, the in-field label is shown only while the field is empty and not focused (CommonDecorationBox's
+    // isFocused, interactionSource.collectIsFocusedAsState()),
+    // https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/TextFieldImpl.kt#CommonDecorationBox
+    // not ported: CommonDecorationBox (its label, prefix, suffix, icons and supporting text; only its focused
+    // placeholder rule is taken, the field draws its own plain decoration).
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
-    BasicTextField(
-        value = value,
-        onValueChange = onValueChange,
-        textStyle = style.copy(color = MaterialTheme.colorScheme.onSurface),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = modifier.fillMaxWidth(),
-        interactionSource = interactionSource,
-        decorationBox = { inner ->
-            Box(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = minHeight),
-                // The inner field is as wide as its text: a centred style is centred by the box.
-                contentAlignment = if (style.textAlign == TextAlign.Center) Alignment.Center else Alignment.CenterStart,
-            ) {
-                if (value.isEmpty() && !focused) {
-                    Text(
-                        text = placeholder,
-                        style = style,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        // Full width, so an alignment carried by the style reaches
-                        // the placeholder as well as the text.
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+    val font = androidx.compose.material3.LocalContentColor.current
+    // The text wraps between words and is never cut; its one word too long for the line shrinks, last, never
+    // under 14 sp, as the wall's titles (WrappedName in NoteCard.kt, the kit's rememberGroupLabelSize).
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val size = com.yaz.notes.ui.component.rememberGroupLabelSize(listOf(value.ifEmpty { placeholder }), style, maxWidth)
+        val lineHeight = if (style.lineHeight.isSp && style.fontSize.isSp && size.isSp) style.lineHeight * (size.value / style.fontSize.value) else style.lineHeight
+        val sized = style.copy(fontSize = size, lineHeight = lineHeight)
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            textStyle = sized.copy(color = font),
+            cursorBrush = SolidColor(font),
+            modifier = Modifier.fillMaxWidth(),
+            interactionSource = interactionSource,
+            decorationBox = { inner ->
+                Box(
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = minHeight),
+                    // The inner field is as wide as its text: a centred style is centred by the box.
+                    contentAlignment = if (style.textAlign == TextAlign.Center) Alignment.Center else Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty() && !focused) {
+                        Text(
+                            text = placeholder,
+                            style = sized,
+                            color = font,
+                            // Full width, so an alignment carried by the style reaches
+                            // the placeholder as well as the text.
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    inner()
                 }
-                inner()
-            }
-        },
-    )
+            },
+        )
+    }
 }
 
 /**
  * One of the three areas of the editor: the date, the note itself, the
  * title. Same rounded container as a card on the wall, and it carries the
- * note's colour, which is why the page behind them is plain.
+ * note's colour, which is why the page behind them is plain. Its words take
+ * the theme's text colour that stands out from the ground it really paints
+ * (getContrastFontColor in NoteCard.kt, from NotallyX's).
  */
 @Composable
 private fun EditorZone(
@@ -892,18 +909,20 @@ private fun EditorZone(
 ) {
     val glass = LocalGlass.current
     val shape = RoundedCornerShape(22.dp)
+    val plain = color == MaterialTheme.colorScheme.surfaceContainerLow
     // In glass the zone is clear glass, washed with the note's colour when
     // it has one, like its card on the wall.
     val pane = when {
         glass == null -> modifier
-        color == MaterialTheme.colorScheme.surfaceContainerLow -> modifier.glassZone(shape, glass)
+        plain -> modifier.glassZone(shape, glass)
         else -> modifier.glassZone(shape, glass).background(color.copy(alpha = NOTE_WASH), shape)
     }
+    val font = getContrastFontColor(noteGround(color, plain = plain, look = glass), MaterialTheme.colorScheme)
     Surface(
         modifier = pane.fillMaxWidth(),
         shape = shape,
         color = if (glass == null) color else Color.Transparent,
-        contentColor = noteContentColor(),
+        contentColor = font,
     ) {
         content()
     }
@@ -927,34 +946,48 @@ private fun DateField(
     onTextChange: (String) -> Unit,
 ) {
     if (shown == null && !editing) return
-    BasicTextField(
-        value = if (editing) text else shown.orEmpty(),
-        onValueChange = onTextChange,
-        singleLine = true,
-        // The same size as the title. The two read as a pair at the two
-        // ends of the note.
-        textStyle = MaterialTheme.typography.titleLarge.copy(
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        ),
-        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-        modifier = Modifier
+    val font = androidx.compose.material3.LocalContentColor.current
+    val value = if (editing) text else shown.orEmpty()
+    // The same size as the title. The two read as a pair at the two
+    // ends of the note.
+    val style = MaterialTheme.typography.titleLarge.copy(textAlign = TextAlign.Center)
+    // A date is never cut: it wraps on as many lines as it needs, its one word too long for the line shrinking
+    // last, never under 14 sp (the kit's rememberGroupLabelSize, as the wall's dates). A line break typed or
+    // pasted is dropped, so the date stays one piece of text the parser reads.
+    BoxWithConstraints(
+        Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .onFocusChanged { state -> onFocus(state.isFocused) },
-        // Centred in its height, as the title (BasicTextField decorationBox,
-        // https://developer.android.com/develop/ui/compose/text/user-input).
-        decorationBox = { inner ->
-            Box(
-                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp),
-                contentAlignment = Alignment.Center,
-            ) { inner() }
-        },
-    )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        val size = com.yaz.notes.ui.component.rememberGroupLabelSize(listOf(value), style, maxWidth)
+        val lineHeight = if (style.lineHeight.isSp && style.fontSize.isSp && size.isSp) style.lineHeight * (size.value / style.fontSize.value) else style.lineHeight
+        BasicTextField(
+            value = value,
+            onValueChange = { typed -> onTextChange(typed.replace("\n", " ")) },
+            textStyle = style.copy(color = font, fontSize = size, lineHeight = lineHeight),
+            cursorBrush = SolidColor(font),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { state -> onFocus(state.isFocused) },
+            // Centred in its height, as the title (BasicTextField decorationBox,
+            // https://developer.android.com/develop/ui/compose/text/user-input).
+            // not ported: alities, ality, ally, s_1 (words and anchors of the guide's page, no code of it is left out).
+            decorationBox = { inner ->
+                Box(
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp),
+                    contentAlignment = Alignment.Center,
+                ) { inner() }
+            },
+        )
+    }
 }
 
 @Composable
 private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = Modifier) {
+    // The boxes take the zone's text colour (EditorZone) and their tick the theme colour that stands out from it.
+    val font = androidx.compose.material3.LocalContentColor.current
+    val tick = getContrastFontColor(font, MaterialTheme.colorScheme)
     LazyColumn(modifier = modifier.fillMaxWidth()) {
         items(items.size) { index ->
             val item = items[index]
@@ -965,6 +998,11 @@ private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = M
                 Checkbox(
                     checked = item.checked,
                     onCheckedChange = { checked -> items[index] = item.copy(checked = checked) },
+                    colors = androidx.compose.material3.CheckboxDefaults.colors(
+                        checkedColor = font,
+                        uncheckedColor = font,
+                        checkmarkColor = tick,
+                    ),
                 )
                 EditorField(
                     value = item.body,
@@ -997,7 +1035,6 @@ private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = M
                 Text(
                     text = stringResource(R.string.editor_add_item),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -1016,9 +1053,12 @@ private fun ColorRow(selected: NoteColor, onSelect: (NoteColor) -> Unit) {
     ) {
         for (option in NoteColor.entries) {
             val chosen = option == selected
+            val swatch = noteContainerColor(option)
             Surface(
                 shape = CircleShape,
-                color = noteContainerColor(option),
+                color = swatch,
+                // The check on the chosen colour stands out from that colour (getContrastFontColor in NoteCard.kt).
+                contentColor = getContrastFontColor(swatch, MaterialTheme.colorScheme),
                 // No ring: the chosen colour carries its check. Only the default colour, the page's own tone,
                 // keeps Material's 1 dp outline (outlineVariant, as an outlined card's), or it would vanish.
                 border = if (option == NoteColor.DEFAULT) {
@@ -1036,7 +1076,7 @@ private fun ColorRow(selected: NoteColor, onSelect: (NoteColor) -> Unit) {
                             painter = painterResource(R.drawable.ic_check),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = androidx.compose.material3.LocalContentColor.current,
                         )
                     }
                 }

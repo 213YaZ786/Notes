@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -135,8 +136,11 @@ private sealed interface SettingsState {
 // Renamed from AmehrugApp, same code; naming as in https://github.com/213YaZ786/SMS (MainActivity.kt).
 @Composable
 private fun NotesApp() {
+    // Each Try again is a new attempt: the key starts the reading over.
+    var attempt by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     // Opening the database happens here, off the main thread.
-    val state by produceState<SettingsState>(SettingsState.Loading) {
+    val state by produceState<SettingsState>(SettingsState.Loading, attempt) {
+        value = SettingsState.Loading
         try {
             // Read once, then wiped: a window granted by a departure time
             // is spent the moment it is used, so a process killed while in
@@ -170,9 +174,9 @@ private fun NotesApp() {
     Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
     when (val current = state) {
         SettingsState.Loading -> MessageScreen(stringResource(R.string.opening))
-        // Nothing is shown when the settings cannot be read: the lock state
-        // is unknown, so the notes stay hidden.
-        SettingsState.Failed -> MessageScreen(stringResource(R.string.open_failed))
+        // Nothing else is shown when the settings cannot be read: the lock
+        // state is unknown, so the notes stay hidden.
+        SettingsState.Failed -> FailedScreen(onRetry = { attempt++ })
         is SettingsState.Ready ->
             if (locked) {
                 LockScreen(
@@ -304,12 +308,12 @@ private fun NotesRoot(settings: AppSettings) {
                     timestamp = settings.noteTimestamp,
                     onClose = { screenName = NOTES },
                 )
+                // No arrow on either page: the system back leaves them (the BackHandler above).
                 Screen.Settings -> SettingsScreen(
                     settings = settings,
-                    onBack = { screenName = NOTES },
                     onDiagnostics = { screenName = DIAGNOSTICS },
                 )
-                Screen.Diagnostics -> DiagnosticsScreen(onBack = { screenName = SETTINGS })
+                Screen.Diagnostics -> DiagnosticsScreen()
             }
         }
     }
@@ -346,5 +350,38 @@ internal fun MessageScreen(message: String) {
                 modifier = Modifier.padding(top = 16.dp),
             )
         }
+    }
+}
+
+/**
+ * The failed page: what happened in one line, in the user's words, and Try again, the one thing that helps; never
+ * the system's or an exception's text (that goes to the diagnostic log). Drawn as an empty state is, no zone around
+ * the words, centred on the page, Try again under them the only thing tapped. Internal, so the screenshot tests
+ * draw it and tap Try again.
+ * Ported from https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/ErrorPanel.kt#ErrorPanel
+ * not ported: AppError and its present() (Notes has one failure here, its line is a string), ZoneSurface (a zone only
+ * for what is tapped, the user 2026-12-02), the explanation line (one line only), ErrorAction.OPEN_LOG and NONE
+ * (Try again is always the action).
+ */
+@Composable
+internal fun FailedScreen(
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            stringResource(R.string.open_failed),
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+        com.yaz.notes.ui.component.BoldButton(onClick = onRetry) { Text(stringResource(R.string.action_try_again)) }
     }
 }

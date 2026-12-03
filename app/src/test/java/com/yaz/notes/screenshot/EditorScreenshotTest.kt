@@ -48,4 +48,52 @@ class EditorScreenshotTest : ScreenshotBase() {
 
     @Test
     fun list() = editor("editor_list", "Groceries", { it.listId }, NoteType.LIST)
+
+    // The title of one word of 60 letters: it shrinks, never under 14 sp, then breaks; at 200 % and 360 dp too.
+    // As note() above, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun longWord() {
+        val shelf = Shelf.colours(compose.activity.applicationContext)
+        try {
+            captureAll("editor_long_word", interact = { compose.waitUntilAtLeastOneExists(hasText(Shelf.LONG_WORD), 10_000) }) {
+                NoteEditorScreen(
+                    noteId = shelf.longWordId,
+                    newType = NoteType.NOTE,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                )
+            }
+        } finally {
+            shelf.close()
+        }
+    }
+
+    // The editor of a note of each colour, by day and by night, glass on and off: its text, date, title, boxes and
+    // icons on the ground the zones really paint. As note() above, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun colours() {
+        val shelf = Shelf.colours(compose.activity.applicationContext)
+        try {
+            for ((colour, id) in shelf.colourIds) {
+                val name = colour.name.lowercase().replaceFirstChar { it.uppercase() }
+                val ready = { compose.waitUntilAtLeastOneExists(hasText(name), 10_000) }
+                val body: @androidx.compose.runtime.Composable () -> Unit = {
+                    NoteEditorScreen(
+                        noteId = id,
+                        newType = NoteType.NOTE,
+                        timestamp = NoteTimestamp.DATE_TIME,
+                        onClose = {},
+                        repository = shelf.notes,
+                    )
+                }
+                capture("editor_colour_${colour.name.lowercase()}", interact = ready, body = body)
+                capture("editor_colour_${colour.name.lowercase()}", interact = ready, plain = true, body = body)
+            }
+        } finally {
+            shelf.close()
+        }
+    }
 }

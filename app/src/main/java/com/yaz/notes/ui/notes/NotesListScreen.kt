@@ -216,7 +216,7 @@ fun NotesListScreen(
                 if (loaded == null) {
                     // Loading: nothing drawn in place of the grid or the empty message.
                 } else if (notes.isEmpty()) {
-                    EmptyState(folder = folder, searching = query.isNotBlank(), modifier = Modifier.padding(insets))
+                    EmptyState(folder = folder, searching = query.isNotBlank(), labelled = label != null, modifier = Modifier.padding(insets))
                 } else {
                     // Selecting by hand: hold a card to start, then slide
                     // across the wall to take the neighbours. Reading the
@@ -637,17 +637,19 @@ private fun SectionLabel(text: String) {
 }
 
 @Composable
-private fun EmptyState(folder: Folder, searching: Boolean, modifier: Modifier = Modifier) {
-    // The shared empty zone (Modules base EmptyZone), as every app's empty screens: icon on Sunny, title, one line.
-    val (title, message, icon) = when {
-        searching -> Triple(R.string.empty_search_title, R.string.empty_search, R.drawable.ic_search)
-        folder == Folder.ARCHIVED -> Triple(R.string.empty_archive_title, R.string.empty_archive, R.drawable.ic_archive)
-        folder == Folder.DELETED -> Triple(R.string.empty_trash_title, R.string.empty_trash, R.drawable.ic_delete)
-        else -> Triple(R.string.empty_notes_title, R.string.empty_notes, R.drawable.ic_note)
+private fun EmptyState(folder: Folder, searching: Boolean, labelled: Boolean, modifier: Modifier = Modifier) {
+    // The shared empty zone (Modules base EmptyZone), as every app's empty screens: icon on Sunny and one line,
+    // each view its own (Suite U2), no hint telling how to use the app; an empty message draws nothing.
+    val (title, icon) = when {
+        searching -> R.string.empty_search_title to R.drawable.ic_search
+        folder == Folder.ARCHIVED -> R.string.empty_archive_title to R.drawable.ic_archive
+        folder == Folder.DELETED -> R.string.empty_trash_title to R.drawable.ic_delete
+        labelled -> R.string.empty_label_title to R.drawable.ic_label
+        else -> R.string.empty_notes_title to R.drawable.ic_note
     }
     com.yaz.notes.ui.component.EmptyZone(
         title = stringResource(title),
-        message = stringResource(message),
+        message = "",
         icon = androidx.compose.ui.graphics.vector.ImageVector.vectorResource(icon),
         modifier = modifier.fillMaxSize(),
     )
