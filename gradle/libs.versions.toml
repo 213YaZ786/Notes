@@ -5,7 +5,7 @@
 # AGP, Compose, Material 3, graphics-shapes, the GIF decoder, Robolectric and Roborazzi follow the shared
 # kit's catalogue (Modules base, gradle/libs.versions.toml), 2026-12-03.
 agp = "9.5.3"
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 activity = "1.13.0"
 core = "1.19.1"
 # ProcessLifecycleOwner for Store's door (core/StoreDoor.kt), at the shared kit's version (Modules base catalogue),
@@ -16,7 +16,7 @@ lifecycle = "2.11.0"
 composeBom = "2026.12.00"
 # Material 3 Expressive's shapes (EmptyZone's Sunny) until material3 ships MaterialShapes stable.
 graphicsShapes = "1.1.0"
-ksp = "2.3.12"
+ksp = "2.3.14"
 room = "2.8.5"
 coroutines = "1.11.0"
 sqlcipher = "4.20.0"
