@@ -1,0 +1,7 @@
+New
+A formatting bar: link, bold, italic, strikethrough, code, clear formatting.
+
+Fixes
+A note archived or deleted from its menu shows again when it comes back.
+The search field: the cursor at the start, no hint under it.
+Settings texts readable at night.
