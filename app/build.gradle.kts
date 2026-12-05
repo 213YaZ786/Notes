@@ -20,8 +20,8 @@ android {
         applicationId = "com.yaz.notes"
         minSdk = 31
         targetSdk = 37
-        versionCode = 60
-        versionName = "0.25.3"
+        versionCode = 20261200
+        versionName = "2026.12.0"
     }
 
     // Signing comes from the environment, so no key and no password is ever

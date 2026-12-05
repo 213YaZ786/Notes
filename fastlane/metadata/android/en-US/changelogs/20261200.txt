@@ -1,0 +1,10 @@
+New
+Material 3 Expressive look, no glass edges.
+A long press on a note gives its actions.
+Updates through Store, never under an open note.
+
+Fixes
+A coloured note reads well by night.
+Titles and dates are never cut.
+No text too small to read.
+Settings without a back arrow, each text one short line.

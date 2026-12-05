@@ -7,6 +7,7 @@ Private notes for Android.
 ## What it does
 
 - Notes and checklists, pinned, coloured, labelled, archived or binned.
+- A long press on a note gives its actions; held and moved, it selects several.
 - Select several at once and pin, colour, label, archive or bin them together.
 - Full text search that ignores case and accents.
 - Pictures in a note, stored encrypted like everything else.
@@ -16,7 +17,10 @@ Private notes for Android.
 - A dock you can reorder by holding a button and dragging it.
 - Material You colours from your wallpaper, and a layout that spreads out on
   a tablet or an unfolded screen.
-- One permission, for the system unlock prompt of the lock. No internet.
+- No internet. Two permissions: the system unlock prompt of the lock, and
+  [Store](https://github.com/213YaZ786/Store)'s door, which tells Store when
+  Notes opens and when you leave it, so an update never lands under an open
+  note.
 - Bold, italic, monospace and strikethrough, applied to a selection or armed
   before typing. Styles from an imported Notally note are kept.
 - Export to TXT or Markdown, from an open note or from a selection on the
@@ -32,8 +36,10 @@ Private notes for Android.
 
 ## Install
 
-Android 12 or later. Download an APK from Releases. Pick `arm64-v8a` for
-almost any recent phone, or `universal` if you are not sure.
+Android 12 or later. Install and update it with
+[Store](https://github.com/213YaZ786/Store), or download an APK from
+Releases. Pick `arm64-v8a` for almost any recent phone, or `universal` if
+you are not sure.
 
 Every release carries a `SHA256SUMS.txt`. To check what you downloaded:
 
