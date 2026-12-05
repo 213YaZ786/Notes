@@ -143,6 +143,8 @@ ksp {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    // ProcessLifecycleOwner: Store is told the app was left at its ON_STOP (core/StoreDoor.kt), as Frontr's dependencies.
+    implementation(libs.androidx.lifecycle.process)
     // Compose and Material 3 at the versions of the shared kit's BOM.
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)

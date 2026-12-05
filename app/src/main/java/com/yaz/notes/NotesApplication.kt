@@ -3,6 +3,7 @@ package com.yaz.notes
 import android.app.Application
 import android.os.Process
 import android.os.SystemClock
+import com.yaz.notes.core.StoreDoor
 import com.yaz.notes.diagnostics.DiagnosticLog
 import com.yaz.notes.diagnostics.Diagnostics
 import java.io.File
@@ -24,6 +25,10 @@ class NotesApplication : Application() {
         installCrashRecorder()
         AppGraph.init(this)
         AppGraph.startupCheck()
+        // Store, our installer, is told the app has opened and, at ProcessLifecycleOwner's ON_STOP, that the user
+        // has left it; nothing when Store is absent or not ours (core/StoreDoor.kt, the update kit's Updates.arm).
+        // The isolated decoder has returned above: it never knocks.
+        StoreDoor.arm(this)
     }
 
     // noBackupFilesDir is private to the app and never backed up.

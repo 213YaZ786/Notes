@@ -9,13 +9,22 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      The one permission Notes asks for. It lets the system show its own
+      The lock's permission. It lets the system show its own
       unlock prompt for the app lock, fingerprint, face or screen code. It is
       granted at install, never asks the user anything, reads no data and
       sends nothing anywhere. Without it the platform throws on the first
       call and the app dies.
     -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!--
+      Store's door (core/StoreDoor.kt): Notes tells Store, our installer, when it
+      opens and when the user leaves it, and Store updates it. A call with no
+      data to an app on the phone: nothing leaves the phone. Store's own
+      permission, held by apps signed with our keys, as Store declares it:
+      https://github.com/213YaZ786/Store/blob/main/app/src/main/AndroidManifest.xml#DOOR
+    -->
+    <uses-permission android:name="com.yaz.store.permission.DOOR" />
 
     <uses-permission
         android:name="android.permission.INTERNET"
@@ -24,6 +33,20 @@
         android:name="android.permission.ACCESS_NETWORK_STATE"
         tools:node="remove" />
 
+    <!-- Store, our installer (core/StoreDoor.kt), seen without QUERY_ALL_PACKAGES
+         (developer.android.com/training/package-visibility). -->
+    <queries>
+        <package android:name="com.yaz.store" />
+    </queries>
+
+    <!--
+      intentMatchingFlags as Store's application: another app's explicit intent
+      must match the component's filter, and one without an action matches none
+      (Android 16's Safer Intents). The app's own intents, the system's, and a
+      component with no filter are not checked (AOSP's
+      SaferIntentUtils.enforceIntentFilterMatching). Ours: the launcher's MAIN to
+      MainActivity (its filter), the bind to DecoderService (no filter, not exported).
+    -->
     <application
         android:name=".NotesApplication"
         android:allowBackup="false"
@@ -31,6 +54,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:enableOnBackInvokedCallback="false"
         android:icon="@mipmap/ic_launcher"
+        android:intentMatchingFlags="enforceIntentFilter"
         android:label="@string/app_name"
         android:memtagMode="sync"
         android:supportsRtl="true"

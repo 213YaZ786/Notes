@@ -8,6 +8,9 @@ agp = "9.5.3"
 kotlin = "2.4.21"
 activity = "1.13.0"
 core = "1.19.1"
+# ProcessLifecycleOwner for Store's door (core/StoreDoor.kt), at the shared kit's version (Modules base catalogue),
+# as Frontr's and Contacts' catalogues; the APK already carried it through emoji2.
+lifecycle = "2.11.0"
 # Compose 1.13.1 and Material 3 1.5.0 (Expressive public and stable) through the BOM, as the kit; needs
 # compileSdk 37.1 or newer (app/build.gradle.kts, compileSdk { version = release(37) { minorApiLevel = 2 } }).
 composeBom = "2026.12.00"
@@ -29,6 +32,7 @@ roborazzi = "1.79.0"
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycle" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
