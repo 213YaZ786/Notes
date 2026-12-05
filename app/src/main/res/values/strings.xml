@@ -100,6 +100,8 @@
     <string name="action_new_note">New note</string>
     <string name="action_new_list">New list</string>
     <string name="action_pin">Pin</string>
+    <string name="action_unpin">Unpin</string>
+    <string name="action_select">Select</string>
     <string name="action_color">Colour</string>
     <string name="action_styles">Text styles</string>
     <string name="action_archive">Archive</string>
@@ -141,6 +143,7 @@
     <string name="color_none">No colour</string>
     <string name="label_new">New label</string>
     <string name="label_add">Add this label</string>
+    <string name="label_name">Label name</string>
     <string name="drawer_labels">Labels</string>
     <string name="delete_forever_message">These notes and their files go for good</string>
     <string name="notally_import">Import from Notally</string>

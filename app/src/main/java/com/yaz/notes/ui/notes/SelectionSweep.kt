@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -19,20 +20,25 @@ import androidx.compose.ui.unit.dp
  * gesture once at the grid level removes the race and gives every position in
  * a single coordinate space, the one the grid itself reports its items in.
  *
- * Four outcomes from one press:
+ * Five outcomes from one press:
  *  - up before the long press timeout and without travel, that is a tap
  *  - an up already consumed, the system taking the gesture (leaving by the
  *    navigation bar), that is a cancel: no tap
  *  - travel before the timeout, that is a scroll, so nothing is consumed and
  *    the grid underneath keeps it
- *  - the timeout with the finger still down, that is a selection sweep. From
- *    there every move is consumed, so the grid cannot scroll under the finger,
- *    and the screen switches its own scrolling off for the same reason.
+ *  - the timeout with the finger still down, then lifted without travel, that
+ *    is a hold: the note's menu
+ *  - the timeout, then travel past touch slop, that is a selection sweep. From
+ *    the timeout every move is consumed, so the grid cannot scroll under the
+ *    finger, and the screen switches its own scrolling off for the same reason.
+ * A hold and a sweep never both come from one press.
  */
 private val EDGE_ZONE = 96.dp
 
 suspend fun PointerInputScope.detectSelectionGestures(
     onTap: (Offset) -> Unit,
+    onHoldStart: (Offset) -> Unit,
+    onHold: (Offset) -> Unit,
     onSweepStart: (Offset) -> Unit,
     onSweepMove: (Offset) -> Unit,
     onEdge: (Float) -> Unit,
@@ -73,8 +79,41 @@ suspend fun PointerInputScope.detectSelectionGestures(
 
         if (settled != null) {
             if (tapped) onTap(down.position)
+            return@awaitEachGesture
+        }
+        // The long press is reached with the finger still: the wall stops scrolling at once, then the finger decides.
+        // Port of AndroidX awaitPointerSlopOrCancellation: each event the pointer's change is read; a change another
+        // detector consumed is a cancel; an up ends the wait with no slop reached, here a hold when it is unconsumed
+        // (the same test as the tap above); a move past touch slop is consumed and starts the sweep.
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/gestures/DragGestureDetector.kt#awaitPointerSlopOrCancellation
+        // not ported: awaitPointerSlopOrCancellation's change of pointer when the first is lifted with another down
+        // (one finger holds a note), its TouchSlopDetector and orientation (the distance from the press, as the wait
+        // above measures it), its Final pass check (the wall reads the gesture alone).
+        onHoldStart(down.position)
+        val touchSlop = viewConfiguration.touchSlop
+        var lifted = false
+        var slopReached: PointerInputChange? = null
+        while (true) {
+            val event = awaitPointerEvent()
+            val dragEvent = event.changes.firstOrNull { it.id == down.id } ?: break
+            if (dragEvent.isConsumed) {
+                break
+            } else if (dragEvent.changedToUpIgnoreConsumed()) {
+                lifted = true
+                break
+            } else if ((dragEvent.position - down.position).getDistance() > touchSlop) {
+                dragEvent.consume()
+                slopReached = dragEvent
+                break
+            }
+        }
+        val moved = slopReached
+        if (moved == null) {
+            onSweepEnd()
+            if (lifted) onHold(down.position)
         } else {
             onSweepStart(down.position)
+            onSweepMove(moved.position)
             var running = true
             while (running) {
                 val event = awaitPointerEvent()
@@ -144,6 +183,11 @@ class CardBounds {
     fun forget(id: Long) {
         rects.remove(id)
     }
+
+    // The held card's bounds, which HoldMenu lifts the card from: its caller keeps "the item's bounds".
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/HoldMenu.kt#L84-L88
+    /** Where the note [id] is drawn, in the root's coordinates, or null when it is off screen. */
+    fun boundsOf(id: Long): Rect? = rects[id]
 
     /** The note under [point], which is given in [origin]'s coordinates. */
     fun at(point: Offset): Long? {

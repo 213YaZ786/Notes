@@ -1,5 +1,7 @@
 package com.yaz.notes.ui.notes
 
+import com.yaz.notes.ui.component.BoldButton
+import com.yaz.notes.ui.component.QuietButton
 import com.yaz.notes.ui.component.ZoneAlertDialog
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -15,11 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,8 +108,10 @@ fun AttachmentStrip(
                     Text(stringResource(R.string.attachment_no_player))
                 }
             },
+            // The kit's buttons: Remove an outlined BoldButton (it takes the picture away, so it is not filled), Close
+            // a QuietButton, as Frontr's FolderDialog closes.
             confirmButton = {
-                TextButton(
+                BoldButton(
                     onClick = {
                         onRemove(current)
                         opened = null
@@ -119,7 +121,7 @@ fun AttachmentStrip(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { opened = null }) { Text(stringResource(R.string.action_close)) }
+                QuietButton(onClick = { opened = null }) { Text(stringResource(R.string.action_close)) }
             },
         )
     }

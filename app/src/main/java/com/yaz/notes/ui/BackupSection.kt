@@ -1,32 +1,49 @@
 package com.yaz.notes.ui
 
+import com.yaz.notes.ui.component.BoldButton
+import com.yaz.notes.ui.component.QuietButton
+import com.yaz.notes.ui.component.ReadableMinSize
 import com.yaz.notes.ui.component.ZoneAlertDialog
+import com.yaz.notes.ui.component.rememberDialogNameState
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import com.yaz.notes.ui.component.SettingsActionTile
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.text.KeyboardOptions
 import com.yaz.notes.AppGraph
 import com.yaz.notes.R
@@ -207,16 +224,24 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
     return tiles
 }
 
+// Internal so the screenshot tests draw it (the dialog opens only after the system's file picker answers).
 @Composable
-private fun PasswordDialog(
+internal fun PasswordDialog(
     title: String,
     description: String,
     confirmField: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var password by remember { mutableStateOf("") }
-    var again by remember { mutableStateOf("") }
+    // The dialog as it was, its two value fields now the kit's: each field's state the kit's, read as text, and its
+    // field called as Frontr's FolderDialog calls DialogNameField.
+    // https://github.com/213YaZ786/Notes/blob/main/app/src/main/java/com/yaz/notes/ui/BackupSection.kt#PasswordDialog
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/FolderDialog.kt#FolderDialog
+    // not ported: FolderDialog (this dialog keeps its own steps; only the state and the field's call come over)
+    val passwordState = rememberDialogNameState()
+    val againState = rememberDialogNameState()
+    val password = passwordState.text.toString()
+    val again = againState.text.toString()
     val longEnough = password.length >= BackupCrypto.MIN_PASSWORD
     val matching = !confirmField || password == again
     val ready = longEnough && matching
@@ -225,25 +250,23 @@ private fun PasswordDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {
-            Column {
-                Text(description, style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text(stringResource(R.string.backup_password)) },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            // Centred as the kit's dialogs centre their message (ui-rules 3); the fields keep their text at the start.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(description, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
+                // With a second field the keyboard's Next moves to it, the action's own default.
+                DialogPasswordField(
+                    state = passwordState,
+                    label = stringResource(R.string.backup_password),
+                    onDone = if (confirmField) null else ({ if (ready) onConfirm(password) }),
+                    imeAction = if (confirmField) ImeAction.Next else ImeAction.Done,
                     modifier = Modifier.padding(top = 16.dp),
                 )
                 if (confirmField) {
-                    OutlinedTextField(
-                        value = again,
-                        onValueChange = { again = it },
-                        label = { Text(stringResource(R.string.backup_password_again)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    DialogPasswordField(
+                        state = againState,
+                        label = stringResource(R.string.backup_password_again),
+                        onDone = { if (ready) onConfirm(password) },
+                        takeFocus = false,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
@@ -252,6 +275,7 @@ private fun PasswordDialog(
                         text = stringResource(R.string.backup_password_short, BackupCrypto.MIN_PASSWORD),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
@@ -260,18 +284,70 @@ private fun PasswordDialog(
                         text = stringResource(R.string.backup_password_mismatch),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
             }
         },
+        // The confirming action filled, Cancel quiet, as Frontr's FolderDialog.
         confirmButton = {
-            TextButton(onClick = { onConfirm(password) }, enabled = ready) {
+            BoldButton(onClick = { onConfirm(password) }, enabled = ready, filled = true) {
                 Text(stringResource(R.string.action_continue))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            QuietButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
+    )
+}
+
+/**
+ * A password field for a dialog: the kit's DialogNameField, its outlined field the dialog's width, text and cursor
+ * at the start, its [label] rising onto the outline in one line that shrinks first, focused with the keyboard open
+ * when the dialog opens ([takeFocus], the first field only), the keyboard action calling [onDone] (null: the
+ * action's own default, Next moving to the following field). The password's visual transformation is Material's own
+ * state-based one: OutlinedSecureTextField, the OutlinedTextField of a password (the characters masked, copy and cut
+ * off, the password keyboard), where the value-based field took PasswordVisualTransformation.
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/ZoneDialog.kt#DialogNameField
+ * https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/SecureTextField.kt#OutlinedSecureTextField
+ * not ported: OutlinedSecureTextField (Material's, called as it is), DialogNameField's lineLimits (a secure field is
+ * one line by itself), its capitalization (none in a password), its 255 characters cap (no cap on a passphrase)
+ */
+@Composable
+private fun DialogPasswordField(
+    state: TextFieldState,
+    label: String,
+    onDone: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    imeAction: ImeAction = ImeAction.Done,
+    takeFocus: Boolean = true,
+) {
+    val requester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    // CreateDirectoryFragment's mEditText.requestFocus(): in a dialog window the first frame must pass first.
+    LaunchedEffect(Unit) {
+        if (!takeFocus) return@LaunchedEffect
+        withFrameNanos { }
+        requester.requestFocus()
+        keyboard?.show()
+    }
+    OutlinedSecureTextField(
+        state = state,
+        // The kit's label: one line, shrinking first, never under ReadableMinSize, then an ellipsis.
+        label = {
+            val labelStyle = LocalTextStyle.current
+            val labelSize = if (labelStyle.fontSize.isSpecified && labelStyle.fontSize > ReadableMinSize) labelStyle.fontSize else ReadableMinSize
+            Text(
+                label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(minFontSize = ReadableMinSize, maxFontSize = labelSize, stepSize = 0.5.sp)
+            )
+        },
+        textStyle = LocalTextStyle.current.copy(textAlign = TextAlign.Start),
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = imeAction),
+        onKeyboardAction = onDone?.let { done -> KeyboardActionHandler { done() } },
+        modifier = modifier.fillMaxWidth().focusRequester(requester)
     )
 }

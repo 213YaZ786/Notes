@@ -1,26 +1,25 @@
 package com.yaz.notes.ui.notes
 
+import com.yaz.notes.ui.component.QuietButton
 import com.yaz.notes.ui.component.ZoneAlertDialog
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.yaz.notes.AppGraph
 import com.yaz.notes.R
@@ -105,31 +104,38 @@ fun ExportControl(visible: Boolean, notes: () -> List<Note>, onDismiss: () -> Un
     ZoneAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.export_title)) },
+        // The kit's QuietButton for the only button, which closes, as Frontr's FolderDialog closes.
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            QuietButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
         },
+        // Each format a QuietButton the dialog's width, centred, as FolderDialog's New folder: a tap on a word that
+        // had no zone of its own (ui-rules 4) is now the kit's button.
+        // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/FolderDialog.kt#FolderDialog
+        // not ported: FolderDialog (its Column and QuietButton taken here, its folders and name step are not export's)
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 for (format in ExportFormat.entries) {
-                    Text(
-                        text = stringResource(formatLabel(format)),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val list = notes()
-                                chosen = format to list
-                                onDismiss()
-                                val stamp = LocalDate.now()
-                                    .format(DateTimeFormatter.ofPattern("yyyyMMdd"))
-                                val name = NoteExport.fileName(list, format, stamp)
-                                when (format) {
-                                    ExportFormat.TXT -> txt.launch(name)
-                                    ExportFormat.MARKDOWN -> markdown.launch(name)
-                                }
+                    QuietButton(
+                        onClick = {
+                            val list = notes()
+                            chosen = format to list
+                            onDismiss()
+                            val stamp = LocalDate.now()
+                                .format(DateTimeFormatter.ofPattern("yyyyMMdd"))
+                            val name = NoteExport.fileName(list, format, stamp)
+                            when (format) {
+                                ExportFormat.TXT -> txt.launch(name)
+                                ExportFormat.MARKDOWN -> markdown.launch(name)
                             }
-                            .padding(vertical = 14.dp),
-                    )
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(text = stringResource(formatLabel(format)), textAlign = TextAlign.Center)
+                    }
                 }
             }
         },

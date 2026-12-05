@@ -1,0 +1,134 @@
+package com.yaz.notes.ui.notes
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.notes.model.DockItem
+import com.yaz.notes.model.Folder
+import com.yaz.notes.model.NoteTimestamp
+import com.yaz.notes.screenshot.Shelf
+import com.yaz.notes.ui.theme.NotesTheme
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+
+/**
+ * A long press on a note, on the real wall over Shelf's fixed notes: held still it opens the note's menu (HoldMenu)
+ * with the selection bar's actions in their order and no selection; held then dragged it sweeps the selection exactly
+ * as before, and no menu opens. The press is Compose's own longClick, as Frontr's PostMenuScreenshotTest holds a post
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostMenuScreenshotTest.kt#PostMenuScreenshotTest
+ * and the drag the same down, wait past the long press timeout and move, written with Compose's touch injection
+ * (down, advanceEventTime, moveBy, up; https://developer.android.com/develop/ui/compose/testing/apis).
+ */
+@RunWith(AndroidJUnit4::class)
+@Config(application = android.app.Application::class, sdk = [36], qualifiers = "w411dp-h914dp-420dpi")
+class NoteHoldTest {
+
+    @get:Rule
+    val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private var shelf: Shelf? = null
+
+    @After
+    fun close() {
+        shelf?.close()
+    }
+
+    // The real wall of Notes over the fixed notes, as WallScreenshotTest draws it.
+    private fun wall(folder: Folder = Folder.NOTES, ready: String = "Passport renewal") {
+        val notes = Shelf.full(compose.activity.applicationContext).also { shelf = it }
+        compose.setContent {
+            NotesTheme(darkTheme = false, dynamicColor = false) {
+                NotesListScreen(
+                    folder = folder,
+                    label = null,
+                    query = "",
+                    onQueryChange = {},
+                    columns = 2,
+                    onColumnsChange = {},
+                    labels = listOf("Family", "Ideas", "Travel", "Work"),
+                    onFolder = {},
+                    onLabel = {},
+                    dockOrder = DockItem.entries.toList(),
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onDockReorder = {},
+                    onHome = {},
+                    onSettings = {},
+                    onOpen = {},
+                    onCreate = {},
+                    repository = notes.notes,
+                )
+            }
+        }
+        compose.waitUntilAtLeastOneExists(hasText(ready), 10_000)
+    }
+
+    // Each row's top in the menu's window, in the order given: they must rise from first to last.
+    private fun assertInOrder(rows: List<String>) {
+        val tops = rows.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.top }
+        assertEquals(tops.sorted(), tops)
+        assertTrue("two rows at the same height: $tops", tops.toSet().size == tops.size)
+    }
+
+    @Test
+    fun heldStillOpensTheMenuInOrder() {
+        wall()
+        compose.onNodeWithText("Passport renewal").performTouchInput { longClick() }
+        compose.waitForIdle()
+        // The pinned note: Select, Unpin, Archive, Colour, Labels, Export; then Move to trash, alone in the last group.
+        assertInOrder(listOf("Select", "Unpin", "Archive", "Colour", "Labels", "Export", "Move to trash"))
+        // A hold selects nothing: no selection bar under the menu.
+        compose.onAllNodesWithContentDescription("Clear the selection").assertCountEquals(0)
+        // Select is the menu's first action: the menu closes and the note is the selection.
+        compose.onNodeWithText("Select").performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Unpin").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Clear the selection").assertExists()
+        compose.onNodeWithText("1").assertExists()
+    }
+
+    @Test
+    fun heldStillInTheTrashOffersItsActions() {
+        wall(folder = Folder.DELETED, ready = "Meeting moved")
+        compose.onNodeWithText("Meeting moved").performTouchInput { longClick() }
+        compose.waitForIdle()
+        assertInOrder(listOf("Select", "Put back", "Delete for good"))
+        compose.onAllNodesWithText("Colour").assertCountEquals(0)
+        // Delete for good goes through the existing confirm, aimed at the note held.
+        compose.onNodeWithText("Delete for good").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Continue").assertExists()
+    }
+
+    @Test
+    fun heldThenDraggedSweepsWithoutMenu() {
+        wall()
+        val from = compose.onNodeWithText("Passport renewal").fetchSemanticsNode().boundsInRoot
+        val to = compose.onNodeWithText("A very long title", substring = true).fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Passport renewal").performTouchInput {
+            down(center)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveBy(Offset(to.center.x - from.center.x, to.center.y - from.center.y))
+            up()
+        }
+        compose.waitForIdle()
+        // The sweep took the note held and the one under the finger; the menu never opened.
+        compose.onAllNodesWithText("Select").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Clear the selection").assertExists()
+        compose.onNodeWithText("2").assertExists()
+    }
+}

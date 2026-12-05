@@ -38,7 +38,7 @@ import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Checkbox
+import com.yaz.notes.ui.component.GlassCheck
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -995,15 +995,16 @@ private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = M
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(
-                    checked = item.checked,
-                    onCheckedChange = { checked -> items[index] = item.copy(checked = checked) },
-                    colors = androidx.compose.material3.CheckboxDefaults.colors(
-                        checkedColor = font,
-                        uncheckedColor = font,
-                        checkmarkColor = tick,
-                    ),
-                )
+                // The kit's GlassCheck draws its box in the scheme's primary and onSurfaceVariant and its tick in
+                // onPrimary (Material's Checkbox defaults, glass off): a nested MaterialTheme gives it the zone's text
+                // colour and the tick colour as Checkbox's colors did.
+                // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MaterialTheme.kt#MaterialTheme
+                MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = font, onSurfaceVariant = font, onPrimary = tick)) {
+                    GlassCheck(
+                        checked = item.checked,
+                        onCheckedChange = { checked -> items[index] = item.copy(checked = checked) },
+                    )
+                }
                 EditorField(
                     value = item.body,
                     onValueChange = { text -> items[index] = item.copy(body = text) },

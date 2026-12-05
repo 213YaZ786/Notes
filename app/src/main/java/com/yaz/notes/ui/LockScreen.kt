@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -25,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.yaz.notes.R
 import com.yaz.notes.model.LockMethod
 import com.yaz.notes.security.BiometricGate
+import com.yaz.notes.ui.component.BoldButton
 
 /**
  * Covers everything while the app is locked. It shows the app name and
@@ -79,7 +79,8 @@ fun LockScreen(method: LockMethod, onUnlocked: () -> Unit) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
             )
-            Button(onClick = { ask() }, modifier = Modifier.padding(top = 24.dp)) {
+            // The page's one action: the kit's BoldButton, filled.
+            BoldButton(onClick = { ask() }, filled = true, modifier = Modifier.padding(top = 24.dp)) {
                 Text(stringResource(R.string.lock_unlock))
             }
             // A failed or cancelled unlock says so in one line of the app's own words, never the system's error
