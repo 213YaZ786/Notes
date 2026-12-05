@@ -89,11 +89,19 @@ abstract class ScreenshotBase {
     )
 
     // The frame of every picture: NotesApp's theme, look and ground. [plain] is Settings' "Glass effects" off, as
-    // NotesApp passes settings.glass to rememberGlassLook.
+    // NotesApp passes settings.glass to rememberGlassLook; [pureBlack] and [textScale] are Settings' Pure black and
+    // Text size, as NotesSurface passes them to NotesTheme.
     @Composable
-    private fun Frame(night: Boolean, plain: Boolean, picture: Int, body: @Composable () -> Unit) {
+    private fun Frame(
+        night: Boolean,
+        plain: Boolean,
+        picture: Int,
+        pureBlack: Boolean = false,
+        textScale: Float = 1f,
+        body: @Composable () -> Unit
+    ) {
         CompositionLocalProvider(LocalInspectionMode provides true) {
-            NotesTheme(darkTheme = night, dynamicColor = false) {
+            NotesTheme(darkTheme = night, dynamicColor = false, pureBlack = pureBlack, textScale = textScale) {
                 val look = rememberGlassLook(MaterialTheme.colorScheme, !plain, quiet = true)
                 CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
                     key(picture) {
@@ -112,26 +120,30 @@ abstract class ScreenshotBase {
     // [plain] draws the phone only, as `<name>_plain_phone_*`.
     // [held] stops the test clock for a page whose mark or field never rests (an infinite animation keeps
     // waitForIdle busy for ever): the clock is moved by hand, half a second, so the page is drawn once settled.
+    // [nights] are the looks drawn (day, night), [pureBlack] and [textScale] Settings' Appearance.
     protected fun capture(
         name: String,
         interact: () -> Unit = {},
         window: Boolean = false,
         plain: Boolean = false,
         held: Boolean = false,
+        nights: List<Boolean> = listOf(false, true),
+        pureBlack: Boolean = false,
+        textScale: Float = 1f,
         body: @Composable () -> Unit
     ) {
         (if (plain) devices.take(1) else devices).forEach { (device, qualifiers) ->
             RuntimeEnvironment.setQualifiers(qualifiers)
-            listOf(false, true).forEach { night ->
+            nights.forEach { night ->
                 // By night the configuration is night too (Robolectric's "+night" qualifier on top of the device's), so
-                // what reads isSystemInDarkTheme (the notes' colours) draws as the app does by night.
+                // the system's night agrees with the theme drawn, as with Same as the system.
                 RuntimeEnvironment.setQualifiers(qualifiers)
                 if (night) RuntimeEnvironment.setQualifiers("+night")
                 // The activity keeps the saved state of the screen drawn before (a section opened, a scroll): a key per
                 // picture gives each its own, so a tap in one does not decide the next.
                 val picture = pictures++
                 compose.mainClock.autoAdvance = !held
-                compose.activity.setContent { Frame(night, plain, picture, body) }
+                compose.activity.setContent { Frame(night, plain, picture, pureBlack, textScale, body) }
                 settle(held)
                 interact()
                 settle(held)

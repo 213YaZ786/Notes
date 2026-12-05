@@ -14,9 +14,14 @@ import android.os.Process
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
+import com.yaz.notes.model.ThemeMode
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -91,10 +96,9 @@ class MainActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE,
         )
+        // The theme is set inside NotesApp, once the stored settings are read.
         setContent {
-            NotesTheme {
-                NotesApp()
-            }
+            NotesApp()
         }
         if (savedInstanceState == null) {
             val sinceStart = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
@@ -164,14 +168,9 @@ private fun NotesApp() {
     }
     val locked by AppGraph.lock.locked.collectAsState()
 
-    // Glass over Material You: the look for this theme, or none when the
-    // user turned it off, and the page's ground with its ambient light under
-    // every screen. Until the settings are read, glass is on, its default.
-    // Quiet glass, as SMS's AppSurface (213YaZ786/SMS, ui/theme/AppSurface.kt).
-    val glassOn = (state as? SettingsState.Ready)?.settings?.glass ?: true
-    val look = rememberGlassLook(MaterialTheme.colorScheme, glassOn, quiet = true)
-    CompositionLocalProvider(LocalGlass provides look) {
-    Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
+    // Until the settings are read, their defaults: the system's night, the normal size, glass on.
+    val settings = (state as? SettingsState.Ready)?.settings ?: AppSettings()
+    NotesSurface(settings) {
     when (val current = state) {
         SettingsState.Loading -> MessageScreen(stringResource(R.string.opening))
         // Nothing else is shown when the settings cannot be read: the lock
@@ -188,6 +187,51 @@ private fun NotesApp() {
             }
     }
     }
+}
+
+/**
+ * The frame every screen of Notes draws in: the theme chosen in Settings (Theme, Pure black, Text size), glass over
+ * Material You, and the page's ground with its ambient light under everything. The theme is resolved and handed to
+ * NotesTheme as Frontr's MainActivity resolves its ThemeMode and passes the stored settings to FrontrTheme:
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/MainActivity.kt#MainActivity
+ * Its own function, so the tests draw the app's frame from stored settings (SettingsBothWaysTest).
+ * not ported: onCreate (Notes' own above keeps its window flags), onNewIntent, receive (Frontr's Reddit links,
+ * Notes opens none), koinInject (NotesApp reads the settings from the database), DisplayPrefs (posts only)
+ */
+@Composable
+internal fun NotesSurface(settings: AppSettings, content: @Composable () -> Unit) {
+    val dark = when (settings.themeMode) {
+        ThemeMode.SYSTEM -> isSystemInDarkTheme()
+        ThemeMode.LIGHT -> false
+        ThemeMode.DARK -> true
+    }
+
+    // Status and navigation bar icons follow the app's theme, not only
+    // the system's, so a forced light theme keeps dark icons.
+    val activity = LocalActivity.current as? ComponentActivity
+    DisposableEffect(dark) {
+        activity?.enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark },
+            navigationBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { dark }
+        )
+        onDispose { }
+    }
+
+    NotesTheme(
+        darkTheme = dark,
+        pureBlack = settings.pureBlack,
+        textScale = settings.textScale
+    ) {
+        // Glass over Material You: the look for this theme, or none when the
+        // user turned it off, and the page's ground with its ambient light under
+        // every screen.
+        // Quiet glass, as SMS's AppSurface (213YaZ786/SMS, ui/theme/AppSurface.kt).
+        val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass, quiet = true)
+        CompositionLocalProvider(LocalGlass provides look) {
+            Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
+                content()
+            }
+        }
     }
 }
 

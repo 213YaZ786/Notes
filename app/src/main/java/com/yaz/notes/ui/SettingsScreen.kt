@@ -34,10 +34,15 @@ import androidx.compose.ui.unit.dp
 import com.yaz.notes.AppGraph
 import com.yaz.notes.BuildConfigInfo
 import com.yaz.notes.R
+import com.yaz.notes.data.SettingsRepository
 import com.yaz.notes.model.AppSettings
 import com.yaz.notes.model.LockMethod
 import com.yaz.notes.model.LockPolicy
 import com.yaz.notes.model.NoteTimestamp
+import com.yaz.notes.model.ThemeMode
+import com.yaz.notes.ui.theme.TEXT_SCALES
+import com.yaz.notes.ui.theme.textScaleLabel
+import kotlinx.coroutines.CoroutineScope
 import com.yaz.notes.navigation.LocalReadableInset
 import com.yaz.notes.navigation.WidthClass
 import com.yaz.notes.security.AppLock
@@ -55,7 +60,27 @@ import com.yaz.notes.ui.component.SettingsTile
 import com.yaz.notes.ui.component.SettingsTileGrid
 import kotlinx.coroutines.launch
 
-private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT }
+private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT, THEME, TEXT_SIZE }
+
+// Appearance's switches, as Frontr's appearanceTiles: Pure black, not drawn while Light is chosen (the kit leaves a
+// tile out of the grid while its enabled is false), then Glass effects. The choices are written through the
+// repository, as the other tiles of this screen write theirs.
+// https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#appearanceTiles
+// not ported: the "counts", "compact" and "square" tiles (Frontr's posts and avatars, Notes has neither)
+@Composable
+private fun appearanceTiles(settings: AppSettings, repository: SettingsRepository, scope: CoroutineScope) = listOf(
+    SettingsSwitchTile(
+        id = "black", name = "Pure black", title = "Pure black", icon = SettingsIcons.Night,
+        summary = "Deeper blacks in dark mode. Easier on the battery with OLED screens.",
+        checked = settings.pureBlack, enabled = settings.themeMode != ThemeMode.LIGHT,
+        onChange = { on -> scope.launch { repository.setPureBlack(on) } }
+    ),
+    SettingsSwitchTile(
+        id = "glass", name = stringResource(R.string.settings_glass), title = stringResource(R.string.settings_glass),
+        icon = SettingsIcons.AutoAwesome, summary = stringResource(R.string.settings_glass_summary),
+        checked = settings.glass, onChange = { on -> scope.launch { repository.setGlass(on) } }
+    )
+)
 
 /**
  * The settings, as tiles: SMS's Settings as it is, on Modules' SettingsTiles. A large centred title folds
@@ -111,12 +136,20 @@ fun SettingsScreen(
 
     // Every tile of a section, the switches first, then what opens a choice, a page or the log.
     val tiles: Map<SettingsSection, List<SettingsTile>> = mapOf(
-        appearance to listOf(
-            SettingsSwitchTile(
-                id = "glass", name = stringResource(R.string.settings_glass), title = stringResource(R.string.settings_glass),
-                icon = SettingsIcons.AutoAwesome, summary = stringResource(R.string.settings_glass_summary),
-                checked = settings.glass,
-                onChange = { on -> scope.launch { repository.setGlass(on) } }
+        // The switches, then what opens a choice: Theme and Text size as Frontr's Appearance actions
+        // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#L446-L458
+        // then the date's form, Notes' own.
+        appearance to appearanceTiles(settings, repository, scope) + listOf(
+            SettingsActionTile(
+                id = "theme", name = "Theme", title = "Theme", icon = SettingsIcons.Brightness,
+                value = themeLabel(settings.themeMode), summary = themeLabel(settings.themeMode),
+                onClick = { dialog = OpenDialog.THEME }
+            ),
+            SettingsActionTile(
+                id = "textSize", name = "Text size", title = "Text size", icon = SettingsIcons.FormatSize,
+                value = textScaleLabel(settings.textScale),
+                summary = textScaleLabel(settings.textScale) + ", on top of Android's font size",
+                onClick = { dialog = OpenDialog.TEXT_SIZE }
             ),
             SettingsActionTile(
                 id = "timestamp", name = stringResource(R.string.settings_timestamp_name), title = stringResource(R.string.settings_timestamp),
@@ -187,9 +220,10 @@ fun SettingsScreen(
             // system back leaves (NotesRoot's BackHandler); no large title (Frontr's point 50).
             // Ported from https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#SettingsScreen
             // not ported: the rest of Frontr's SettingsScreen (its feeds, accounts, refresh, updates and notification
-            // tiles, the dock's padding), keepPlaceTile, appearanceTiles, sectionTiles, updatesLabel, autoDownloadLabel,
-            // keepLabel, RefreshDialog, startTabLabel, themeLabel, intervalLabel, redditLinksEnabled,
+            // tiles, the dock's padding), keepPlaceTile, sectionTiles, updatesLabel, autoDownloadLabel,
+            // keepLabel, RefreshDialog, startTabLabel, intervalLabel, redditLinksEnabled,
             // openNotificationSettings, openLinkSettings (Reddit's settings, which Notes has none of).
+            // appearanceTiles and themeLabel are ported above and below.
             FloatingFrame(
                 bottom = 0.dp,
                 scroll = if (wide) detailScroll else compactScroll,
@@ -257,8 +291,31 @@ fun SettingsScreen(
             onPick = { seconds -> scope.launch { repository.setLockTimeout(seconds) } },
             onDismiss = { dialog = OpenDialog.NONE }
         )
+        // Frontr's two Appearance choices, on the kit's ChoiceDialog as there:
+        // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#L667-L680
+        OpenDialog.THEME -> ChoiceDialog(
+            title = "Theme",
+            options = ThemeMode.entries.map { it to themeLabel(it) },
+            selected = settings.themeMode,
+            onPick = { mode -> scope.launch { repository.setTheme(mode) } },
+            onDismiss = { dialog = OpenDialog.NONE }
+        )
+        OpenDialog.TEXT_SIZE -> ChoiceDialog(
+            title = "Text size",
+            options = TEXT_SCALES.map { it to textScaleLabel(it) },
+            selected = settings.textScale,
+            onPick = { scale -> scope.launch { repository.setTextScale(scale) } },
+            onDismiss = { dialog = OpenDialog.NONE }
+        )
         OpenDialog.NONE -> Unit
     }
+}
+
+// https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#themeLabel
+private fun themeLabel(mode: ThemeMode): String = when (mode) {
+    ThemeMode.SYSTEM -> "Same as the system"
+    ThemeMode.LIGHT -> "Light"
+    ThemeMode.DARK -> "Dark"
 }
 
 @Composable
@@ -321,6 +378,24 @@ private object SettingsIcons {
             "Info",
             "M11,7h2v2h-2zM11,11h2v6h-2zM12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10" +
                 "S17.52,2 12,2zM12,20c-4.41,0 -8,-3.59 -8,-8s3.59,-8 8,-8 8,3.59 8,8 -3.59,8 -8,8z"
+        )
+    }
+
+    // Theme, Text size and Pure black: Frontr's SettingsIcons paths (Material Icons brightness_6, format_size,
+    // dark_mode), as they are there:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsIcons.kt#Brightness
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsIcons.kt#FormatSize
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsIcons.kt#Night
+    val Brightness: ImageVector by lazy {
+        build("Brightness", "M20 15.31L23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69zM12 18V6c3.31 0 6 2.69 6 6s-2.69 6-6 6z")
+    }
+
+    val FormatSize: ImageVector by lazy { build("FormatSize", "M9 4v3h5v12h3V7h5V4H9zm-6 8h3v7h3v-7h3V9H3v3z") }
+
+    val Night: ImageVector by lazy {
+        build(
+            "Night",
+            "M12,3c-4.97,0-9,4.03-9,9s4.03,9,9,9s9-4.03,9-9c0-0.46-0.04-0.92-0.1-1.36c-0.98,1.37-2.58,2.26-4.4,2.26 c-2.98,0-5.4-2.42-5.4-5.4c0-1.81,0.89-3.42,2.26-4.4C12.92,3.04,12.46,3,12,3L12,3z"
         )
     }
 

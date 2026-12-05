@@ -1,11 +1,12 @@
 package com.yaz.notes.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import com.yaz.notes.model.NoteColor
 
 /**
@@ -44,11 +45,19 @@ private val darkTints = mapOf(
     NoteColor.CLAY to Color(0xFF453B32),
 )
 
+/**
+ * The night of the theme the user chose in Settings (Same as the system, Light or Dark), read from the scheme as the
+ * zones read it, not the system's own night. Frontr's ZoneColors' isDark, as it is:
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/theme/ZoneColors.kt#isDark
+ * Private, as there: the shared ZoneColors.kt of this package keeps its own.
+ */
+private val ColorScheme.isDark: Boolean get() = background.luminance() < 0.5f
+
 @Composable
 @ReadOnlyComposable
 fun noteContainerColor(color: NoteColor): Color {
     if (color == NoteColor.DEFAULT) return MaterialTheme.colorScheme.surfaceContainerLow
-    val tints = if (isSystemInDarkTheme()) darkTints else lightTints
+    val tints = if (MaterialTheme.colorScheme.isDark) darkTints else lightTints
     return tints[color] ?: MaterialTheme.colorScheme.surfaceContainerLow
 }
 
@@ -71,7 +80,7 @@ fun noteContentColor(): Color = MaterialTheme.colorScheme.onSurface
 fun noteOutlineColor(color: NoteColor): Color {
     val outline = MaterialTheme.colorScheme.outline
     if (color == NoteColor.DEFAULT) return outline
-    val tints = if (isSystemInDarkTheme()) darkTints else lightTints
+    val tints = if (MaterialTheme.colorScheme.isDark) darkTints else lightTints
     val tint = tints[color] ?: return outline
     return lerp(tint, outline, 0.55f)
 }

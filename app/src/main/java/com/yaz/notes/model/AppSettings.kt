@@ -1,5 +1,7 @@
 package com.yaz.notes.model
 
+import com.yaz.notes.ui.theme.TEXT_SCALES
+
 /**
  * What sits in the dock at the bottom of the notes wall, in order. The
  * stored form is the enum name, so a value written by an older or a newer
@@ -15,6 +17,13 @@ enum class DockItem { HOME, SEARCH, LAYOUT, LIST, NOTE, SETTINGS }
  */
 enum class LockMethod { BIOMETRIC, CODE }
 
+/**
+ * Light, dark, or the system's own, as Frontr's ThemeMode:
+ * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/data/settings/SettingsStore.kt#ThemeMode
+ * Stored by its name in a settings row (SettingsCodec), so Frontr's @Serializable is not needed.
+ */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 /** Everything the user can change. Stored inside the encrypted database. */
 data class AppSettings(
     val lockEnabled: Boolean = false,
@@ -24,6 +33,13 @@ data class AppSettings(
     val dockOrder: List<DockItem> = DockItem.entries.toList(),
     /** Zones and floating controls in liquid glass, over a soft light in the wallpaper's colours. */
     val glass: Boolean = true,
+    // Frontr's Settings fields themeMode, pureBlack and textScale, with their defaults:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/data/settings/SettingsStore.kt#Settings
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
+    /** True black instead of dark grey in dark mode. */
+    val pureBlack: Boolean = false,
+    /** Multiplier on every text style, one of the steps in ui.theme.TEXT_SCALES. */
+    val textScale: Float = 1f,
 )
 
 /**
@@ -38,6 +54,9 @@ object SettingsCodec {
     const val DOCK_ORDER = "dock.order"
     const val NOTE_TIMESTAMP = "notes.timestamp"
     const val GLASS = "look.glass"
+    const val THEME_MODE = "look.theme"
+    const val PURE_BLACK = "look.pureBlack"
+    const val TEXT_SCALE = "look.textScale"
 
     /**
      * When the app was last put away, on the clock that counts since the
@@ -64,6 +83,9 @@ object SettingsCodec {
             noteTimestamp = decodeNoteTimestamp(rows[NOTE_TIMESTAMP]),
             dockOrder = decodeDockOrder(rows[DOCK_ORDER]),
             glass = rows[GLASS] != "false",
+            themeMode = decodeThemeMode(rows[THEME_MODE]),
+            pureBlack = rows[PURE_BLACK] == "true",
+            textScale = decodeTextScale(rows[TEXT_SCALE]),
         )
     }
 
@@ -97,6 +119,25 @@ object SettingsCodec {
     fun encodeNoteTimestamp(format: NoteTimestamp): Pair<String, String> = NOTE_TIMESTAMP to format.name
 
     fun encodeGlass(on: Boolean): Pair<String, String> = GLASS to on.toString()
+
+    // The theme, pure black and text size rows, read and written as the rows above: decodeNoteTimestamp,
+    // encodeNoteTimestamp, encodeGlass and encodeLockTimeout of this codec
+    // https://github.com/213YaZ786/Notes/blob/main/app/src/main/java/com/yaz/notes/model/AppSettings.kt#SettingsCodec
+
+    /** An unknown or damaged name falls back to the default theme, the system's. */
+    fun decodeThemeMode(raw: String?): ThemeMode =
+        ThemeMode.entries.firstOrNull { it.name == raw?.trim() } ?: AppSettings().themeMode
+
+    fun encodeThemeMode(mode: ThemeMode): Pair<String, String> = THEME_MODE to mode.name
+
+    fun encodePureBlack(on: Boolean): Pair<String, String> = PURE_BLACK to on.toString()
+
+    /** A step of TEXT_SCALES; anything else, damaged or from another version, reads as the default size. */
+    fun decodeTextScale(raw: String?): Float =
+        raw?.trim()?.toFloatOrNull()?.takeIf { it in TEXT_SCALES } ?: AppSettings().textScale
+
+    fun encodeTextScale(scale: Float): Pair<String, String> =
+        TEXT_SCALE to (if (scale in TEXT_SCALES) scale else AppSettings().textScale).toString()
 
     fun encodeLockEnabled(enabled: Boolean): Pair<String, String> = LOCK_ENABLED to enabled.toString()
 

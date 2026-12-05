@@ -86,6 +86,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -768,10 +769,13 @@ private fun RoundPane(icon: Int, label: Int, on: Boolean, onClick: () -> Unit) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = stringResource(label),
-                // On the accent, light by night as Modules' FloatingPane (accent && dark -> onSurface).
+                // On the accent, light by night as Modules' FloatingPane (accent && dark -> onSurface). Without glass,
+                // the night of the theme chosen in Settings, read from the scheme as Frontr's ZoneColors' isDark:
+                // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/theme/ZoneColors.kt#isDark
                 tint = when {
                     !on -> MaterialTheme.colorScheme.onSurfaceVariant
-                    com.yaz.notes.ui.glass.LocalGlass.current?.dark ?: androidx.compose.foundation.isSystemInDarkTheme() ->MaterialTheme.colorScheme.onSurface
+                    com.yaz.notes.ui.glass.LocalGlass.current?.dark
+                        ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f) -> MaterialTheme.colorScheme.onSurface
                     else -> MaterialTheme.colorScheme.onPrimaryContainer
                 },
             )

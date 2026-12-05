@@ -7,6 +7,7 @@ import com.yaz.notes.model.DockItem
 import com.yaz.notes.model.LockMethod
 import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.model.SettingsCodec
+import com.yaz.notes.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -28,6 +29,16 @@ class SettingsRepository(database: NotesDatabase) {
         put(SettingsCodec.encodeNoteTimestamp(format))
 
     suspend fun setGlass(on: Boolean) = put(SettingsCodec.encodeGlass(on))
+
+    // Appearance's theme, pure black and text size, as Frontr's SettingsViewModel sets them, written as a row here:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setTheme
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setPureBlack
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setTextScale
+    suspend fun setTheme(mode: ThemeMode) = put(SettingsCodec.encodeThemeMode(mode))
+
+    suspend fun setPureBlack(enabled: Boolean) = put(SettingsCodec.encodePureBlack(enabled))
+
+    suspend fun setTextScale(scale: Float) = put(SettingsCodec.encodeTextScale(scale))
 
     suspend fun setDockOrder(order: List<DockItem>) = put(SettingsCodec.encodeDockOrder(order))
 

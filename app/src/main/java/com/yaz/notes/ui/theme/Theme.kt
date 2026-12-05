@@ -9,6 +9,7 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
@@ -53,18 +54,37 @@ private val NotesTypography: Typography = Typography().let { base ->
 fun NotesTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = true,
+    pureBlack: Boolean = false,
+    textScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
-    val colors = if (dynamicColor) {
-        val context = LocalContext.current
-        if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        if (darkTheme) DarkColors else LightColors
+    // Pure black by night and the text size, as Frontr's FrontrTheme takes them from Settings:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/theme/Theme.kt#FrontrTheme
+    // Its Build.VERSION check is left out: minSdk is 31, so dynamic colour is always there (above).
+    // not ported: display and LocalDisplayPrefs (Frontr's compact posts and square avatars)
+    val context = LocalContext.current
+    val colors = when {
+        dynamicColor -> if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        darkTheme -> DarkColors
+        else -> LightColors
+    }.let { scheme ->
+        if (darkTheme && pureBlack) {
+            scheme.copy(
+                background = Color.Black,
+                surface = Color.Black,
+                surfaceContainerLowest = Color.Black
+            )
+        } else {
+            scheme
+        }
     }
+
+    val typography = remember(textScale) { NotesTypography.scaled(textScale) }
+
     MaterialExpressiveTheme(
         colorScheme = colors,
         motionScheme = MotionScheme.expressive(),
-        typography = NotesTypography,
+        typography = typography,
         content = content,
     )
 }

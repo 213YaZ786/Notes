@@ -17,6 +17,8 @@ Private notes for Android.
 - A dock you can reorder by holding a button and dragging it.
 - Material You colours from your wallpaper, and a layout that spreads out on
   a tablet or an unfolded screen.
+- Light, dark or the system's theme, pure black by night, and a larger text
+  on top of Android's font size.
 - No internet. Two permissions: the system unlock prompt of the lock, and
   [Store](https://github.com/213YaZ786/Store)'s door, which tells Store when
   Notes opens and when you leave it, so an update never lands under an open
