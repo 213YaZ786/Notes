@@ -1,7 +1,12 @@
 package com.yaz.notes.screenshot
 
+import android.os.Looper
+import android.view.View
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.notes.model.DockItem
 import com.yaz.notes.model.Folder
@@ -9,7 +14,10 @@ import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.ui.notes.NotesListScreen
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.annotation.GraphicsMode
 
 /**
@@ -31,6 +39,47 @@ class WallScreenshotTest : ScreenshotBase() {
         compose.waitUntilAtLeastOneExists(hasText(ready, substring = true), 10_000)
     }
 
+    // requests.md point 9: the search opened by its magnifier, focused and empty. Once the notes are drawn the clock
+    // is stopped, so the field's blinking cursor does not keep waitForIdle busy (ScreenshotBase's held), the magnifier
+    // tapped and the clock moved by hand while the cursor is shown: Compose's mainClock, autoAdvance off and
+    // advanceTimeBy (https://developer.android.com/develop/ui/compose/testing/synchronization). With the clock
+    // stopped, waitForIdle hands the tap's state change to the recomposer, advanceTimeBy then draws the field, and
+    // once more the focus its LaunchedEffect asks for, with the cursor: 200 ms in all, inside the cursor's first
+    // half second shown (foundation's CursorAnimationState blinks 500 ms on, 500 ms off).
+    private fun opensEmpty(ready: String) = {
+        shows(ready)()
+        windowFocusChanged(true)
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(100)
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(100)
+    }
+
+    // The activity's window given focus as Robolectric's ActivityController does after a recreate: its setup, the one
+    // ActivityScenario runs, leaves the window unfocused, and Compose's text field draws its cursor only in a focused
+    // window (CoreTextField's showCursor reads windowInfo.isWindowFocused).
+    // https://github.com/robolectric/robolectric/blob/master/shadows/framework/src/main/java/org/robolectric/android/controller/ActivityController.java#windowFocusChanged
+    private fun windowFocusChanged(hasFocus: Boolean) {
+        val shadowMainLooper = shadowOf(Looper.getMainLooper())
+        var root = getViewRoot()
+        if (root == null) {
+            // root can be null if the looper was paused while the window was attached: flushed, then tried again.
+            shadowMainLooper.idle()
+            root = requireNotNull(getViewRoot())
+            Shadow.extract<ShadowViewRootImpl>(root).callDispatchResized()
+        }
+        Shadow.extract<ShadowViewRootImpl>(root).callWindowFocusChanged(hasFocus)
+        shadowMainLooper.idleIfPaused()
+    }
+
+    // ActivityController#getViewRoot: the decor view's ViewRootImpl, a hidden method on the SDK's stubs, so reached
+    // by reflection.
+    private fun getViewRoot(): Any? =
+        View::class.java.getMethod("getViewRootImpl").invoke(compose.activity.window.decorView)
+
+    // [open] draws the search opened and empty; [arabic] adds the right-to-left pictures.
     private fun wall(
         name: String,
         ready: String,
@@ -40,6 +89,8 @@ class WallScreenshotTest : ScreenshotBase() {
         query: String = "",
         columns: Int = 2,
         colours: Boolean = false,
+        open: Boolean = false,
+        arabic: Boolean = false,
     ) {
         val context = compose.activity.applicationContext
         val shelf = when {
@@ -47,28 +98,31 @@ class WallScreenshotTest : ScreenshotBase() {
             full -> Shelf.full(context)
             else -> Shelf.empty(context)
         }
+        val interact = if (open) opensEmpty(ready) else shows(ready)
+        val body: @Composable () -> Unit = {
+            NotesListScreen(
+                folder = folder,
+                label = label,
+                query = query,
+                onQueryChange = {},
+                columns = columns,
+                onColumnsChange = {},
+                labels = if (full) listOf("Family", "Ideas", "Travel", "Work") else emptyList(),
+                onFolder = {},
+                onLabel = {},
+                dockOrder = DockItem.entries.toList(),
+                timestamp = NoteTimestamp.DATE_TIME,
+                onDockReorder = {},
+                onHome = {},
+                onSettings = {},
+                onOpen = {},
+                onCreate = {},
+                repository = shelf.notes,
+            )
+        }
         try {
-            captureAll(name, interact = shows(ready)) {
-                NotesListScreen(
-                    folder = folder,
-                    label = label,
-                    query = query,
-                    onQueryChange = {},
-                    columns = columns,
-                    onColumnsChange = {},
-                    labels = if (full) listOf("Family", "Ideas", "Travel", "Work") else emptyList(),
-                    onFolder = {},
-                    onLabel = {},
-                    dockOrder = DockItem.entries.toList(),
-                    timestamp = NoteTimestamp.DATE_TIME,
-                    onDockReorder = {},
-                    onHome = {},
-                    onSettings = {},
-                    onOpen = {},
-                    onCreate = {},
-                    repository = shelf.notes,
-                )
-            }
+            captureAll(name, interact = interact, body = body)
+            if (arabic) captureArabic(name, interact = interact, body = body)
         } finally {
             shelf.close()
         }
@@ -118,4 +172,10 @@ class WallScreenshotTest : ScreenshotBase() {
 
     @Test
     fun searchNone() = wall("wall_search_none", "Nothing found", query = "zebra")
+
+    // The field opened by the magnifier, focused and empty: the hint from the start, the cursor before it (point 9),
+    // right to left too. As search() above, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun searchOpen() = wall("wall_search_open", "Passport renewal", open = true, arabic = true)
 }

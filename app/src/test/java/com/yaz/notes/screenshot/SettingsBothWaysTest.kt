@@ -3,6 +3,7 @@ package com.yaz.notes.screenshot
 import androidx.activity.compose.setContent
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
@@ -200,6 +201,35 @@ class SettingsBothWaysTest : ScreenshotBase() {
         change { setTextScale(1f) }
         assertEquals(body, seen.body.value, 0.01f)
         assertEquals(label, seen.label.value, 0.01f)
+    }
+
+    // requests.md point 10: a text with no colour of its own (Settings > Troubleshooting's "Notes 2026.12.0", the kit's
+    // SettingsTileText) reads the night's text colour under the app's frame, never Material's default black, glass on
+    // and off, as Material's Surface provides its content colour to what it holds:
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Surface.kt#Surface
+    // The colour Material's Text draws with is its layout's style colour (Text merges LocalContentColor into the style
+    // it hands BasicText), read back from onTextLayout, as this file reads the frame's scheme (surface above).
+    @Test
+    fun textWithoutColourAtNight() {
+        for (glass in listOf(true, false)) {
+            change {
+                setTheme(ThemeMode.DARK)
+                setGlass(glass)
+            }
+            var drawn = Color.Unspecified
+            var onBackground = Color.Unspecified
+            compose.activity.setContent {
+                NotesSurface(stored.value) {
+                    val ground = MaterialTheme.colorScheme.onBackground
+                    SideEffect { onBackground = ground }
+                    Text("Notes 2026.12.0", onTextLayout = { drawn = it.layoutInput.style.color })
+                }
+            }
+            compose.waitForIdle()
+            assertEquals(onBackground, drawn)
+            assertNotEquals(Color.Black, drawn)
+            assertTrue(drawn.luminance() > 0.5f)
+        }
     }
 
     // Off: no glass look reaches the controls, so they draw Material's own; on: back.

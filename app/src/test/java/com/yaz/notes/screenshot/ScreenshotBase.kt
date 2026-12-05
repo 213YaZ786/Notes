@@ -3,14 +3,9 @@ package com.yaz.notes.screenshot
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -18,10 +13,9 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.github.takahirom.roborazzi.captureScreenRoboImage
-import com.yaz.notes.ui.glass.LocalGlass
-import com.yaz.notes.ui.glass.glassGround
-import com.yaz.notes.ui.glass.rememberGlassLook
-import com.yaz.notes.ui.theme.NotesTheme
+import com.yaz.notes.NotesSurface
+import com.yaz.notes.model.AppSettings
+import com.yaz.notes.model.ThemeMode
 import org.junit.Rule
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
@@ -41,8 +35,9 @@ const val FIXED_NOW = 1_796_299_200_000L
  * which takes it from Now in Android's captureMultiDevice and captureForDevice
  * https://github.com/android/nowinandroid/blob/main/core/screenshot-testing/src/main/kotlin/com/google/samples/apps/nowinandroid/core/testing/util/ScreenshotHelper.kt#captureMultiDevice
  * (the screen's size set through Robolectric's qualifiers, inspection mode on, one picture each, pixel for pixel).
- * The frame around the screen is NotesApp's in MainActivity (NotesTheme, the quiet glass look, the ground), rebuilt
- * here from the same calls; Notes has no readable column around its routes, so none is added.
+ * The frame around the screen is NotesApp's own, NotesSurface in MainActivity (NotesTheme, the quiet glass look, the
+ * ground, the page's text colour), so a picture shows what the phone shows; Notes has no readable column around its
+ * routes, so none is added.
  * not ported: captureMultiTheme and generateDescription (Now in Android's dynamic colour and Android theme pairs;
  * Notes draws its own scheme here), DefaultTestDevices' foldable (none of the suite's variants), extractSpecs (the
  * qualifiers are written out), and captureForDevice's checkRoboAccessibility (the roborazzi-accessibility-check
@@ -88,9 +83,10 @@ abstract class ScreenshotBase {
         recordOptions = RoborazziOptions.RecordOptions(resizeScale = 0.5)
     )
 
-    // The frame of every picture: NotesApp's theme, look and ground. [plain] is Settings' "Glass effects" off, as
-    // NotesApp passes settings.glass to rememberGlassLook; [pureBlack] and [textScale] are Settings' Pure black and
-    // Text size, as NotesSurface passes them to NotesTheme.
+    // The frame of every picture: the app's own, NotesSurface, as NotesApp draws every screen in it (theme, look,
+    // ground and the page's text colour), from the settings a picture shows: [night] as Settings' Theme Dark or Light,
+    // [plain] as "Glass effects" off, [pureBlack] and [textScale] as Pure black and Text size. Notes' own palette, not
+    // the wallpaper's, so the pictures stay fixed.
     @Composable
     private fun Frame(
         night: Boolean,
@@ -100,15 +96,16 @@ abstract class ScreenshotBase {
         textScale: Float = 1f,
         body: @Composable () -> Unit
     ) {
+        val settings = AppSettings(
+            themeMode = if (night) ThemeMode.DARK else ThemeMode.LIGHT,
+            glass = !plain,
+            pureBlack = pureBlack,
+            textScale = textScale,
+        )
         CompositionLocalProvider(LocalInspectionMode provides true) {
-            NotesTheme(darkTheme = night, dynamicColor = false, pureBlack = pureBlack, textScale = textScale) {
-                val look = rememberGlassLook(MaterialTheme.colorScheme, !plain, quiet = true)
-                CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
-                    key(picture) {
-                        Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
-                            body()
-                        }
-                    }
+            NotesSurface(settings, dynamicColor = false) {
+                key(picture) {
+                    body()
                 }
             }
         }
@@ -192,6 +189,39 @@ abstract class ScreenshotBase {
         } finally {
             RuntimeEnvironment.setQualifiers(savedQualifiers)
             if (RuntimeEnvironment.getFontScale() != savedFontScale) RuntimeEnvironment.setFontScale(savedFontScale)
+        }
+    }
+
+    // Right to left, phone and tablet by day: the screen in Arabic (Robolectric's "ar" locale and "ldrtl" layout
+    // direction qualifiers before the device's, https://robolectric.org/device-configuration/), set and put back as
+    // Frontr's captureEdge sets its font scale.
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/ScreenshotBase.kt#captureEdge
+    protected fun captureArabic(
+        name: String,
+        interact: () -> Unit = {},
+        window: Boolean = false,
+        held: Boolean = false,
+        body: @Composable () -> Unit
+    ) {
+        val savedQualifiers = RuntimeEnvironment.getQualifiers()
+        try {
+            devices.forEach { (device, qualifiers) ->
+                RuntimeEnvironment.setQualifiers("ar-ldrtl-$qualifiers")
+                val picture = pictures++
+                compose.mainClock.autoAdvance = !held
+                compose.activity.setContent { Frame(night = false, plain = false, picture = picture, body = body) }
+                settle(held)
+                interact()
+                settle(held)
+                val path = "src/test/screenshots/${name}_arabic_${device}_light.png"
+                if (window) {
+                    captureScreenRoboImage(path, roborazziOptions = options)
+                } else {
+                    compose.onRoot().captureRoboImage(path, roborazziOptions = options)
+                }
+            }
+        } finally {
+            RuntimeEnvironment.setQualifiers(savedQualifiers)
         }
     }
 

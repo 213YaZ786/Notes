@@ -104,6 +104,14 @@
     <string name="action_select">Select</string>
     <string name="action_color">Colour</string>
     <string name="action_styles">Text styles</string>
+    <!-- The style bar's toggles, NotallyX's names and words for them (TextFormattingAdapter's titleResId):
+         https://raw.githubusercontent.com/PhilKes/NotallyX/main/app/src/main/res/values/strings.xml -->
+    <string name="link">Link</string>
+    <string name="bold">Bold</string>
+    <string name="italic">Italic</string>
+    <string name="strikethrough">Strikethrough</string>
+    <string name="monospace">Monospace</string>
+    <string name="clear_formatting">Clear formatting</string>
     <string name="action_archive">Archive</string>
     <string name="action_delete">Move to trash</string>
     <string name="action_remove_item">Remove this line</string>

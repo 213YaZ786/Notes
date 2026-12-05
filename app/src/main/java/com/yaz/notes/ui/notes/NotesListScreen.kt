@@ -25,19 +25,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentSize
@@ -47,7 +44,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -57,8 +53,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,7 +81,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -103,7 +99,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -186,10 +181,11 @@ fun NotesListScreen(
     var exporting by remember { mutableStateOf(false) }
     val chosen = notes.filter { it.id in selected }
     val ids = chosen.map { it.id }
-    // The note held still and its bounds: HoldMenu lifts it over the blurred wall while the card in place is hidden
-    // (HoldMenu's caller keeps a menuOpen flag and the item's bounds).
-    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/HoldMenu.kt#L84-L88
-    var held by remember { mutableStateOf<Pair<Long, Rect>?>(null) }
+    // The note held still, kept whole, and its bounds: HoldMenu lifts it over the blurred wall while the card in place
+    // is hidden, and is drawn from this copy until its own onDismiss clears it, whatever the list does meanwhile, as
+    // Frontr's FolderZone keeps its menuOpen flag and its bounds with the item it holds.
+    // https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FolderZone
+    var held by remember { mutableStateOf<Pair<Note, Rect>?>(null) }
     // The note a dialog opened from that menu acts on; null while the dialogs act on the selection.
     var aimed by remember { mutableStateOf<List<Long>?>(null) }
     val targets = aimed ?: ids
@@ -319,7 +315,9 @@ fun NotesListScreen(
                                         val id = cards.at(point)
                                         if (id != null) {
                                             if (selected.isEmpty()) {
-                                                cards.boundsOf(id)?.let { bounds -> held = id to bounds }
+                                                // The note itself with its bounds, read from the list as it is now.
+                                                val note = loaded?.firstOrNull { it.id == id }
+                                                cards.boundsOf(id)?.let { bounds -> if (note != null) held = note to bounds }
                                             } else {
                                                 selected = toggle(selected, id)
                                             }
@@ -372,7 +370,7 @@ fun NotesListScreen(
                                         .animateItem()
                                         .onGloballyPositioned { cards.put(note.id, it) }
                                         // Hidden in place while HoldMenu lifts its copy (HoldMenu.kt's caller).
-                                        .graphicsLayer { alpha = if (held?.first == note.id) 0f else 1f },
+                                        .graphicsLayer { alpha = if (held?.first?.id == note.id) 0f else 1f },
                                 )
                             }
                             if (others.isNotEmpty()) {
@@ -392,7 +390,7 @@ fun NotesListScreen(
                                 modifier = Modifier
                                     .animateItem()
                                     .onGloballyPositioned { cards.put(note.id, it) }
-                                    .graphicsLayer { alpha = if (held?.first == note.id) 0f else 1f },
+                                    .graphicsLayer { alpha = if (held?.first?.id == note.id) 0f else 1f },
                             )
                         }
                     }
@@ -490,9 +488,13 @@ fun NotesListScreen(
     // and HoldMenu's caller
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/HoldMenu.kt#L84-L88
     // not ported: SelectionBar's BarAction and its Clear the selection (the menu closes by a tap outside or Back)
+    // As FolderZone composes HoldMenu while its menuOpen flag is set, from the item it holds, HoldMenu is composed from
+    // the held copy, never looked up in the list: an action that takes the note out of the list (Archive, Move to
+    // trash) cannot take the menu away before its close calls onDismiss.
+    // https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/feature/accounts/FoldersScreen.kt#FolderZone
     val holding = held
-    val heldNote = holding?.let { (id, _) -> notes.firstOrNull { it.id == id } }
-    if (holding != null && heldNote != null) {
+    if (holding != null) {
+        val heldNote = holding.first
         val one = listOf(heldNote.id)
         val actions = buildList {
             add(HoldAction(ImageVector.vectorResource(R.drawable.ic_check), stringResource(R.string.action_select)) {
@@ -547,6 +549,13 @@ fun NotesListScreen(
         HoldMenu(bounds = holding.second, actions = actions, onDismiss = { held = null }) {
             NoteCard(note = heldNote, timestamp = timestamp, selected = false)
         }
+    }
+    // A held note that is no longer in the list (taken out from elsewhere while it was held) is let go, so its card
+    // never comes back hidden when the note returns (Unarchive, Put back). FolderZone's state goes with its item.
+    LaunchedEffect(loaded) {
+        val list = loaded ?: return@LaunchedEffect
+        val kept = held ?: return@LaunchedEffect
+        if (list.none { it.id == kept.first.id }) held = null
     }
 
     // The selection (or the note aimed at from the menu) is read when a format is picked, so it can be cleared
@@ -638,84 +647,92 @@ private fun NotesSearchBar(
         }
         return
     }
-    // One line at the top, as the SMS app's list (Modules panes kit, FloatingTop):
-    // the search pill, then the places of the notes as round panes of glass beside
-    // it, where the side rail and the drawer were.
+    // Open, the field takes the line, as Frontr's search page lays its GlassSearchField alone across the page, with the
+    // folder's hint as the placeholder, the close as the trailing icon and the keyboard's search folding it away. The
+    // places of the notes come back with the close: beside the field they left it no room for its words.
+    // https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/feature/search/SearchScreen.kt#L176-L202
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(topBarInsets)
             .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        FloatingSurface(
-            // Capped, so the pill stays a pill on a tablet instead of
-            // stretching into a banner.
-            modifier = Modifier.weight(1f, fill = false).widthIn(max = 720.dp).fillMaxWidth(),
-            elevation = 0.dp,
-            // Clearer and more strongly bent than the dock, so the pill
-            // reads as glass even with nothing scrolled under it yet.
-            lens = 1.7f,
-            clarity = 0.55f,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Spacer(modifier = Modifier.width(12.dp))
-                Box(
-                    modifier = Modifier.weight(1f),
-                    // Centred, empty and while typing alike (the user, 2026-10-17).
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (query.isEmpty()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_search),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(folderHint(folder)),
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    BasicTextField(
-                        value = query,
-                        onValueChange = onQueryChange,
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Center,
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+        GlassSearchField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = stringResource(folderHint(folder)),
+            leadingIcon = {
+                Icon(painter = painterResource(R.drawable.ic_search), contentDescription = null)
+            },
+            trailingIcon = {
+                // Close folds the field back into its magnifier, the words cleared.
+                IconButton(onClick = {
+                    onQueryChange("")
+                    open = false
+                    keyboard?.hide()
+                }) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_close),
+                        contentDescription = stringResource(R.string.action_clear_search),
                     )
                 }
-                // Close folds the field back into its magnifier, the words cleared.
-                run {
-                    IconButton(onClick = {
-                        onQueryChange("")
-                        open = false
-                        keyboard?.hide()
-                    }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_close),
-                            contentDescription = stringResource(R.string.action_clear_search),
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-            }
-        }
-        actions()
+            },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+            focusRequester = focusRequester,
+            // Capped, so the pill stays a pill on a tablet instead of
+            // stretching into a banner.
+            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth(),
+        )
+    }
+}
+
+/**
+ * Frontr's search field in the pill's zone: Material's TextField, its containers and indicators clear so the glass of
+ * the zone shows through, the words from the start with the cursor before the placeholder, as every Android field.
+ * The zone is the pill's FloatingSurface in place of Frontr's ZoneSurface: it floats over the wall it bends, clearer
+ * and more strongly bent than the dock, so it reads as glass even with nothing scrolled under it yet.
+ * https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/ui/component/GlassSearchField.kt#GlassSearchField
+ */
+@Composable
+private fun GlassSearchField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    focusRequester: FocusRequester? = null,
+) {
+    val shape = androidx.compose.material3.ShapeDefaults.ExtraLarge
+    val clear = Color.Transparent
+    FloatingSurface(shape = shape, modifier = modifier, elevation = 0.dp, lens = 1.7f, clarity = 0.55f) {
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            shape = shape,
+            placeholder = { Text(placeholder) },
+            leadingIcon = leadingIcon,
+            trailingIcon = trailingIcon,
+            colors = TextFieldDefaults.colors(
+                focusedContainerColor = clear,
+                unfocusedContainerColor = clear,
+                disabledContainerColor = clear,
+                focusedIndicatorColor = clear,
+                unfocusedIndicatorColor = clear,
+                disabledIndicatorColor = clear,
+                focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+            ),
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            modifier = Modifier.fillMaxWidth().then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier),
+        )
     }
 }
 

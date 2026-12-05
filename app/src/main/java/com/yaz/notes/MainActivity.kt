@@ -43,6 +43,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
@@ -194,12 +195,13 @@ private fun NotesApp() {
  * Material You, and the page's ground with its ambient light under everything. The theme is resolved and handed to
  * NotesTheme as Frontr's MainActivity resolves its ThemeMode and passes the stored settings to FrontrTheme:
  * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/MainActivity.kt#MainActivity
- * Its own function, so the tests draw the app's frame from stored settings (SettingsBothWaysTest).
+ * Its own function, so the tests draw the app's frame from stored settings (SettingsBothWaysTest) and every picture
+ * through it (ScreenshotBase), [dynamicColor] off there for a fixed palette, as NotesTheme takes it.
  * not ported: onCreate (Notes' own above keeps its window flags), onNewIntent, receive (Frontr's Reddit links,
  * Notes opens none), koinInject (NotesApp reads the settings from the database), DisplayPrefs (posts only)
  */
 @Composable
-internal fun NotesSurface(settings: AppSettings, content: @Composable () -> Unit) {
+internal fun NotesSurface(settings: AppSettings, dynamicColor: Boolean = true, content: @Composable () -> Unit) {
     val dark = when (settings.themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
@@ -219,6 +221,7 @@ internal fun NotesSurface(settings: AppSettings, content: @Composable () -> Unit
 
     NotesTheme(
         darkTheme = dark,
+        dynamicColor = dynamicColor,
         pureBlack = settings.pureBlack,
         textScale = settings.textScale
     ) {
@@ -227,7 +230,11 @@ internal fun NotesSurface(settings: AppSettings, content: @Composable () -> Unit
         // every screen.
         // Quiet glass, as SMS's AppSurface (213YaZ786/SMS, ui/theme/AppSurface.kt).
         val look = rememberGlassLook(MaterialTheme.colorScheme, settings.glass, quiet = true)
-        CompositionLocalProvider(LocalGlass provides look) {
+        // Text and icons with no colour of their own take the page's text colour, as Material's Surface provides its
+        // content colour to what it holds (LocalContentColor provides contentColor); without it Compose draws them in
+        // Material's default black, unreadable by night (Settings > Troubleshooting's version line).
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Surface.kt#Surface
+        CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
             Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                 content()
             }

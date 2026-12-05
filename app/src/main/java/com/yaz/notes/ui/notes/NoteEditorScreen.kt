@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -71,11 +72,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yaz.notes.AppGraph
@@ -93,8 +99,10 @@ import com.yaz.notes.model.NoteType
 import com.yaz.notes.model.TextSpan
 import com.yaz.notes.model.TextSpans
 import com.yaz.notes.ui.media.ImageLoader
+import com.yaz.notes.ui.component.ZoneSurface
 import com.yaz.notes.ui.theme.noteContainerColor
 import com.yaz.notes.ui.theme.noteContentColor
+import com.yaz.notes.ui.theme.zone
 import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -501,6 +509,17 @@ fun NoteEditorScreen(
                                 )
                             }
                         },
+                        // TextFormattingAdapter's clearFormat: every style off the selection, then the toggles read
+                        // again. At a cursor NotallyX has nothing to clear and what is typed next is plain (its spans
+                        // stop at their end); Notes carries the style on, so the next characters are armed plain.
+                        onClearFormat = {
+                            val at = bodyState.selection
+                            if (at.collapsed) {
+                                pending = 0
+                            } else {
+                                spans = clearFormatting(spans, bodyState.text.length, at.start, at.end)
+                            }
+                        },
                     )
             }
             if (showColors) {
@@ -674,88 +693,142 @@ private fun DockButton(action: DockAction, slot: androidx.compose.ui.unit.Dp) {
 }
 
 /**
- * The styles, in one line above the title, shown while the dock's Aa is on.
- *
- * Each button is its own letter drawn in the style it applies, so there is
- * nothing to learn and no icon to misread. Pressed with text selected it
- * styles the selection. Pressed with nothing selected it arms the style for
- * whatever is typed next, which is how someone turns bold on before writing
- * the word rather than after.
+ * The styles, in one line above the title, shown while the dock's Aa is on: NotallyX's formatting toggles in its
+ * order, Link, Bold, Italic, Strikethrough, Monospace (its code icon) and Clear formatting, each with NotallyX's icon
+ * and named for TalkBack by its title.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/main/app/src/main/java/com/philkes/notallyx/presentation/view/note/TextFormattingAdapter.kt#TextFormattingAdapter
+ * The bar itself is Notes' own, its letters given way to those toggles, its raw tap kept:
+ * https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/ui/notes/NoteEditorScreen.kt#StyleBar
+ * A toggle on is the kit's chosen zone (ZoneSurface's accent over the glass, secondaryContainer without it), off a
+ * plain zone; Clear formatting is never on. Pressed with text selected a toggle styles the selection, or takes the
+ * style off when the whole selection carries it (the adapter's checked branch, clearFormatting of that type); pressed
+ * with nothing selected it arms the style for whatever is typed next. Link makes the selected words a link: Notes'
+ * link span keeps no address of its own (TextSpan.link), the words are the link.
+ * For TalkBack each toggle is a checkbox with its state and a click action, as Compose's Modifier.toggleable gives
+ * them, on semantics alone, so the raw tap below still asks for no focus:
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/selection/Toggleable.kt#L336-L337
+ * not ported: updateTextFormattingToggles (the states are read again from the spans at every change, above)
+ * not ported: showAddLinkDialog, showEditDialog (no address to ask or edit: the words are the link)
+ * not ported: notifyItemChanged (Compose redraws a toggle whose state changed)
+ * not ported: applyAdditionalSemantics (the node's hook: its toggleableState line is in the semantics block below)
  */
 @Composable
 private fun StyleBar(
     active: Int,
     onToggle: (NoteStyle) -> Unit,
+    onClearFormat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    // One line, unfolded from the dock's Aa, centred above the title.
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (kind in STYLE_BUTTONS) {
-            val on = active and kind.bit != 0
-            Surface(
-                shape = CircleShape,
-                // Material's outlined icon toggle button: off, its own outline over the note's colour;
-                // on, filled with the palette's primary and no outline (IconButtonDefaults'
-                // outlinedIconToggleButtonBorder, androidx material3 IconButton.kt).
-                color = if (on) MaterialTheme.colorScheme.primary else Color.Transparent,
-                contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                border = androidx.compose.material3.IconButtonDefaults.outlinedIconToggleButtonBorder(enabled = true, checked = on),
-                modifier = Modifier
-                    .size(44.dp)
-                    // Not clickable: a clickable takes the focus, the text
-                    // field loses it, and a selection that is no longer
-                    // focused collapses to a cursor. The button then had
-                    // nothing to style. A raw tap detector asks for no
-                    // focus, so the selection stays exactly as it was.
-                    .pointerInput(kind) {
-                        detectTapGestures {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onToggle(kind)
+    // One line, unfolded from the dock's Aa, centred above the title. On a window too narrow for the six toggles the
+    // line breaks into balanced rows (3 + 3, never 5 + 1), counted as BalancedFlow's perRowFor counts its tiles,
+    // https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/ui/component/BalancedFlow.kt#L86-L90
+    // in Compose's FlowRow (https://developer.android.com/develop/ui/compose/layouts/flow).
+    BoxWithConstraints(modifier = modifier) {
+        val gap = 8.dp
+        val available = maxWidth
+        fun perRowFor(width: Dp): Int {
+            val fit = ((available + gap) / (width + gap)).toInt().coerceIn(1, TOGGLES.size)
+            val lines = (TOGGLES.size + fit - 1) / fit
+            return (TOGGLES.size + lines - 1) / lines
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(gap, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(gap),
+            maxItemsInEachRow = perRowFor(48.dp),
+        ) {
+            for (toggle in TOGGLES) {
+                val style = toggle.style
+                val checked = style != null && active and style.bit != 0
+                val title = stringResource(toggle.titleResId)
+                val onToggleNow = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (style != null) onToggle(style) else onClearFormat()
+                }
+                ZoneSurface(
+                    shape = CircleShape,
+                    color = if (checked) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.zone,
+                    accent = checked,
+                    modifier = Modifier
+                        // fixed size: Material's 48 dp touch target, one icon inside and no text
+                        .size(48.dp)
+                        .semantics(mergeDescendants = true) {
+                            role = if (style != null) Role.Checkbox else Role.Button
+                            if (style != null) toggleableState = ToggleableState(checked)
+                            onClick {
+                                onToggleNow()
+                                true
+                            }
                         }
-                    },
-            ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    Text(
-                        text = styleLetter(kind),
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = if (kind == NoteStyle.BOLD) FontWeight.Bold else null,
-                            fontStyle = if (kind == NoteStyle.ITALIC) FontStyle.Italic else null,
-                            fontFamily = if (kind == NoteStyle.MONOSPACE) {
-                                FontFamily.Monospace
-                            } else {
-                                null
-                            },
-                            textDecoration = if (kind == NoteStyle.STRIKETHROUGH) {
-                                TextDecoration.LineThrough
-                            } else {
-                                null
-                            },
-                        ),
-                    )
+                        // Not clickable: a clickable takes the focus, the text
+                        // field loses it, and a selection that is no longer
+                        // focused collapses to a cursor. The button then had
+                        // nothing to style. A raw tap detector asks for no
+                        // focus, so the selection stays exactly as it was.
+                        .pointerInput(toggle) {
+                            detectTapGestures { onToggleNow() }
+                        },
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(painter = painterResource(toggle.drawable), contentDescription = title)
+                    }
                 }
             }
         }
     }
 }
 
-val STYLE_BUTTONS = listOf(
-    NoteStyle.BOLD,
-    NoteStyle.ITALIC,
-    NoteStyle.MONOSPACE,
-    NoteStyle.STRIKETHROUGH,
+/**
+ * NotallyX's Toggle: its title for TalkBack and its icon, with the Notes style it turns on and off (none for Clear
+ * formatting). Its checked and onToggle are the bar's: the state read from the spans, the handlers passed in.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/main/app/src/main/java/com/philkes/notallyx/presentation/view/note/ToggleAdapter.kt#Toggle
+ * The styles are Notes' own (NoteStyle and TextSpan's flags):
+ * https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/model/TextSpans.kt#NoteStyle
+ */
+private data class Toggle(
+    @StringRes val titleResId: Int,
+    @DrawableRes val drawable: Int,
+    val style: NoteStyle?,
 )
 
-private fun styleLetter(kind: NoteStyle): String = when (kind) {
-    NoteStyle.BOLD -> "B"
-    NoteStyle.ITALIC -> "I"
-    NoteStyle.MONOSPACE -> "M"
-    NoteStyle.STRIKETHROUGH -> "S"
-    NoteStyle.LINK -> "L"
+// TextFormattingAdapter's toggles, in its init's order: link, bold, italic, strikethrough, monospace, clearFormat.
+private val TOGGLES = listOf(
+    Toggle(R.string.link, R.drawable.ic_link, NoteStyle.LINK),
+    Toggle(R.string.bold, R.drawable.ic_format_bold, NoteStyle.BOLD),
+    Toggle(R.string.italic, R.drawable.ic_format_italic, NoteStyle.ITALIC),
+    Toggle(R.string.strikethrough, R.drawable.ic_format_strikethrough, NoteStyle.STRIKETHROUGH),
+    Toggle(R.string.monospace, R.drawable.ic_code, NoteStyle.MONOSPACE),
+    Toggle(R.string.clear_formatting, R.drawable.ic_format_clear, null),
+)
+
+// The styles the toggles carry, in the bar's order: the mask of a selection is read over these.
+val STYLE_BUTTONS = TOGGLES.mapNotNull { it.style }
+
+/**
+ * NotallyX's clearFormatting on Notes' spans: every style taken off the selected characters ([type] null), or that
+ * one style. Its removeSelectionFromSpans becomes the selection's masks cleared, in TextSpans.toggle's steps (the
+ * range clamped, the spans exploded into one mask per character, the masks changed, then imploded).
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/main/app/src/main/java/com/philkes/notallyx/presentation/view/misc/StylableEditTextWithHistory.kt#clearFormatting
+ * https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/model/TextSpans.kt#toggle
+ * not ported: changeTextWithHistory (the spans are not in the field's undo, which holds the text alone)
+ * not ported: toggle (its steps only: the selection's masks are cleared, never set)
+ */
+private fun clearFormatting(
+    spans: List<TextSpan>,
+    length: Int,
+    start: Int,
+    end: Int,
+    type: NoteStyle? = null,
+): List<TextSpan> {
+    val from = minOf(start, end).coerceIn(0, length)
+    val to = maxOf(start, end).coerceIn(0, length)
+    val masks = TextSpans.explode(spans, length)
+    var i = from
+    while (i < to) {
+        masks[i] = if (type == null) 0 else masks[i] and type.bit.inv()
+        i++
+    }
+    return TextSpans.implode(masks)
 }
 
 /**

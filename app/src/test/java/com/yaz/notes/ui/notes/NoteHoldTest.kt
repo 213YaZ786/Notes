@@ -2,7 +2,10 @@ package com.yaz.notes.ui.notes
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -18,6 +21,7 @@ import com.yaz.notes.model.Folder
 import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.screenshot.Shelf
 import com.yaz.notes.ui.theme.NotesTheme
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /**
  * A long press on a note, on the real wall over Shelf's fixed notes: held still it opens the note's menu (HoldMenu)
@@ -34,6 +39,7 @@ import org.robolectric.annotation.Config
  * and the drag the same down, wait past the long press timeout and move, written with Compose's touch injection
  * (down, advanceEventTime, moveBy, up; https://developer.android.com/develop/ui/compose/testing/apis).
  */
+@OptIn(androidx.compose.ui.test.ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 @Config(application = android.app.Application::class, sdk = [36], qualifiers = "w411dp-h914dp-420dpi")
 class NoteHoldTest {
@@ -112,6 +118,60 @@ class NoteHoldTest {
         compose.onNodeWithText("Delete for good").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Continue").assertExists()
+    }
+
+    private fun idOf(title: String): Long = runBlocking { shelf!!.notes.allNotes() }.first { it.title == title }.id
+
+    // The card is drawn where its title is: the pixels under the title are not all one colour, where a card left at
+    // alpha 0 shows the page alone. Compose's captureToImage of the node, read with toPixelMap
+    // (https://developer.android.com/develop/ui/compose/testing/apis).
+    private fun assertDrawn(title: String) {
+        val pixels = compose.onNodeWithText(title).captureToImage().toPixelMap()
+        val colours = HashSet<Color>()
+        for (x in 0 until pixels.width) {
+            for (y in 0 until pixels.height) colours.add(pixels[x, y])
+        }
+        assertTrue("the card of \"$title\" is not drawn", colours.size > 1)
+    }
+
+    // requests.md point 8: an action of the menu takes the note out of the list (Archive, Move to trash); put back as
+    // the archive's Unarchive and the trash's Put back do it (the repository's restore), its card is drawn again.
+    private fun outByTheMenuThenBack(action: String) {
+        wall()
+        val id = idOf("Passport renewal")
+        compose.onNodeWithText("Passport renewal").performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText(action).performClick()
+        compose.waitUntilDoesNotExist(hasText("Passport renewal"), 10_000)
+        runBlocking { shelf!!.notes.restore(listOf(id)) }
+        compose.waitUntilAtLeastOneExists(hasText("Passport renewal"), 10_000)
+        compose.waitForIdle()
+        assertDrawn("Passport renewal")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun archivedFromTheMenuComesBackDrawn() = outByTheMenuThenBack("Archive")
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun trashedFromTheMenuComesBackDrawn() = outByTheMenuThenBack("Move to trash")
+
+    // A held note taken out of the list from elsewhere while its menu is open is let go with it; back, it is drawn.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun takenOutWhileHeldComesBackDrawn() {
+        wall()
+        val id = idOf("Passport renewal")
+        compose.onNodeWithText("Passport renewal").performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Unpin").assertExists()
+        runBlocking { shelf!!.notes.archive(listOf(id)) }
+        compose.waitUntilDoesNotExist(hasText("Passport renewal"), 10_000)
+        runBlocking { shelf!!.notes.restore(listOf(id)) }
+        compose.waitUntilAtLeastOneExists(hasText("Passport renewal"), 10_000)
+        compose.waitForIdle()
+        assertDrawn("Passport renewal")
     }
 
     @Test

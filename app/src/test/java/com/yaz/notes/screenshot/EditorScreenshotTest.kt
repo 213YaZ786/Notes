@@ -1,11 +1,29 @@
 package com.yaz.notes.screenshot
 
+import androidx.activity.compose.setContent
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isOff
+import androidx.compose.ui.test.isOn
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextInputSelection
+import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.model.NoteType
 import com.yaz.notes.ui.notes.NoteEditorScreen
+import com.yaz.notes.ui.theme.NotesTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -48,6 +66,124 @@ class EditorScreenshotTest : ScreenshotBase() {
 
     @Test
     fun list() = editor("editor_list", "Groceries", { it.listId }, NoteType.LIST)
+
+    // requests.md point 11: the dock's Aa opened over the coloured note, its bold first word selected, so Bold shows
+    // on. Once the note is drawn the clock is stopped (the focused field's cursor would keep waitForIdle busy,
+    // ScreenshotBase's held), the Aa tapped, the body focused and the word selected through the field's own semantics,
+    // and the clock moved by hand: Compose's mainClock and text actions
+    // (https://developer.android.com/develop/ui/compose/testing/synchronization,
+    // https://developer.android.com/develop/ui/compose/testing/apis). As note() above, from Frontr's
+    // PostCardScreenshotTest https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun styles() {
+        val shelf = Shelf.full(compose.activity.applicationContext)
+        try {
+            val selected = {
+                compose.waitUntilAtLeastOneExists(hasText("Garden plan"), 10_000)
+                compose.mainClock.autoAdvance = false
+                compose.onNodeWithContentDescription("Text styles").performClick()
+                val body = compose.onNode(hasSetTextAction() and hasText("Tomatoes along", substring = true))
+                body.performSemanticsAction(SemanticsActions.RequestFocus)
+                body.performTextInputSelection(TextRange(0, "Tomatoes".length))
+                compose.mainClock.advanceTimeBy(500)
+            }
+            val body: @androidx.compose.runtime.Composable () -> Unit = {
+                NoteEditorScreen(
+                    noteId = shelf.colouredId,
+                    newType = NoteType.NOTE,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                )
+            }
+            captureAll("editor_styles", interact = selected, body = body)
+            captureArabic("editor_styles", interact = selected, body = body)
+        } finally {
+            shelf.close()
+        }
+    }
+
+    // The bar on a 320 dp phone, too narrow for the six toggles in one line: two balanced rows of three, every toggle
+    // inside the window. The same steps as styles() above, the bounds read as Compose's tests read a node's
+    // (https://developer.android.com/develop/ui/compose/testing/apis).
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun stylesWrapInBalancedRowsWhenNarrow() {
+        val shelf = Shelf.full(compose.activity.applicationContext)
+        try {
+            compose.activity.setContent {
+                NotesTheme(darkTheme = false, dynamicColor = false) {
+                    NoteEditorScreen(
+                        noteId = shelf.colouredId,
+                        newType = NoteType.NOTE,
+                        timestamp = NoteTimestamp.DATE_TIME,
+                        onClose = {},
+                        repository = shelf.notes,
+                    )
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Garden plan"), 10_000)
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Text styles").performClick()
+            compose.waitForIdle()
+            compose.mainClock.advanceTimeBy(500)
+            val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.right
+            val names = listOf("Link", "Bold", "Italic", "Strikethrough", "Monospace", "Clear formatting")
+            val bounds = names.map { compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
+            assertTrue("a toggle out of the window: $bounds", bounds.all { it.left >= 0f && it.right <= width })
+            assertEquals(listOf(3, 3), bounds.groupBy { it.top }.values.map { it.size })
+        } finally {
+            shelf.close()
+        }
+    }
+
+    // The bar's toggles in TextFormattingAdapter's order, each named for TalkBack, a checkbox with its state (Clear
+    // formatting a button); over the bold word Bold is on; Clear formatting takes it off and the raw tap keeps the
+    // selection; Link then makes the same word a link. The same steps as styles() above, without a picture, the
+    // states read as Compose's tests read a toggle (isOn, isOff,
+    // https://developer.android.com/develop/ui/compose/testing/apis). On the phone of the pictures, where they make one
+    // line (Robolectric's own 320 dp screen makes two, stylesWrapInBalancedRowsWhenNarrow below).
+    @Test
+    @Config(qualifiers = "w411dp-h914dp-420dpi")
+    fun stylesToggleOverTheSelection() {
+        val shelf = Shelf.full(compose.activity.applicationContext)
+        try {
+            compose.activity.setContent {
+                NotesTheme(darkTheme = false, dynamicColor = false) {
+                    NoteEditorScreen(
+                        noteId = shelf.colouredId,
+                        newType = NoteType.NOTE,
+                        timestamp = NoteTimestamp.DATE_TIME,
+                        onClose = {},
+                        repository = shelf.notes,
+                    )
+                }
+            }
+            compose.waitUntilAtLeastOneExists(hasText("Garden plan"), 10_000)
+            compose.mainClock.autoAdvance = false
+            compose.onNodeWithContentDescription("Text styles").performClick()
+            val body = compose.onNode(hasSetTextAction() and hasText("Tomatoes along", substring = true))
+            body.performSemanticsAction(SemanticsActions.RequestFocus)
+            body.performTextInputSelection(TextRange(0, "Tomatoes".length))
+            compose.mainClock.advanceTimeBy(500)
+            val names = listOf("Link", "Bold", "Italic", "Strikethrough", "Monospace", "Clear formatting")
+            val starts = names.map { compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot.left }
+            assertEquals(starts.sorted(), starts)
+            compose.onNodeWithContentDescription("Bold").assert(isOn())
+            compose.onNodeWithContentDescription("Link").assert(isOff())
+            compose.onNodeWithContentDescription("Clear formatting")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
+            compose.onNodeWithContentDescription("Clear formatting").performClick()
+            compose.mainClock.advanceTimeBy(500)
+            compose.onNodeWithContentDescription("Bold").assert(isOff())
+            compose.onNodeWithContentDescription("Link").performClick()
+            compose.mainClock.advanceTimeBy(500)
+            compose.onNodeWithContentDescription("Link").assert(isOn())
+            compose.onNodeWithContentDescription("Bold").assert(isOff())
+        } finally {
+            shelf.close()
+        }
+    }
 
     // The title of one word of 60 letters: it shrinks, never under 14 sp, then breaks; at 200 % and 360 dp too.
     // As note() above, from Frontr's PostCardScreenshotTest
