@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools" tools:ignore="MissingTranslation">
     <string name="app_name" translatable="false">Notes</string>
     <string name="opening">Opening</string>
     <string name="open_failed">Notes could not open its data</string>
@@ -89,9 +89,22 @@
     <string name="backup_password_open">Password of this backup</string>
     <string name="backup_password_short">At least %d characters</string>
     <string name="backup_password_mismatch">The two passwords differ</string>
-    <string name="backup_done">Backup saved: %1$d notes, %2$d files</string>
+    <string name="backup_saved">Backup saved: %1$s, %2$s</string>
     <string name="backup_failed">The backup could not be written</string>
-    <string name="restore_done">Restored: %1$d notes, %2$d files</string>
+    <string name="backup_restored">Restored: %1$s, %2$s</string>
+    <plurals name="count_notes">
+        <item quantity="one">%d note</item>
+        <item quantity="other">%d notes</item>
+    </plurals>
+    <plurals name="count_files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="count_missing">
+        <item quantity="one">%d file missing</item>
+        <item quantity="other">%d files missing</item>
+    </plurals>
+    <string name="count_already_there">%d already there</string>
     <string name="restore_failed">Nothing restored, wrong password or damaged file</string>
     <string name="action_menu">Open the menu</string>
     <string name="action_search">Search</string>
@@ -156,7 +169,7 @@
     <string name="delete_forever_message">These notes and their files go for good</string>
     <string name="notally_import">Import from Notally</string>
     <string name="notally_import_summary">Adds the notes of a Notally backup zip</string>
-    <string name="notally_done">Imported: %1$d notes, %2$d files</string>
+    <string name="notally_imported">Imported: %1$s, %2$s</string>
     <string name="notally_failed">Not a Notally backup, nothing imported</string>
     <string name="attachment_add">Add a picture</string>
     <string name="attachment_image">Picture</string>
@@ -165,6 +178,9 @@
     <string name="attachment_remove">Remove</string>
     <string name="attachment_no_player">Recordings play in a later version, the file is kept</string>
     <string name="attachment_failed">That picture could not be added</string>
+    <string name="note_not_saved">Not saved</string>
+    <string name="note_not_opened">Not opened</string>
+    <string name="note_changes_lost">Your last changes will be lost</string>
     <string name="action_export">Export</string>
     <string name="action_empty_trash">Empty the trash</string>
     <string name="empty_trash_message">Every note in the trash goes for good, with its files</string>

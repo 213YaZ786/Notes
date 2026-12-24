@@ -2,55 +2,40 @@ package com.yaz.notes.ui.notes
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
-import com.yaz.notes.ui.component.BlurBehind
 import com.yaz.notes.ui.component.BoldButton
-import com.yaz.notes.ui.component.DropdownMenuGroup
-import com.yaz.notes.ui.component.DropdownMenuItem
 import com.yaz.notes.ui.component.FloatingSurface
-import com.yaz.notes.ui.component.GroupSpacing
-import com.yaz.notes.ui.component.rememberCrossWindowBlur
+import com.yaz.notes.ui.component.HoldAction
+import com.yaz.notes.ui.component.HoldMenu
 import com.yaz.notes.ui.glass.LocalGlass
 import com.yaz.notes.ui.glass.LocalGlassBackdrop
 import com.yaz.notes.ui.glass.glassSource
 import com.yaz.notes.ui.glass.rememberGlassBackdrop
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -60,7 +45,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -71,43 +55,24 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionOnScreen
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.isSpecified
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import com.yaz.notes.AppGraph
 import com.yaz.notes.R
 import com.yaz.notes.model.DockItem
@@ -116,9 +81,9 @@ import com.yaz.notes.model.Note
 import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.model.NoteType
 import com.yaz.notes.ui.topBarInsets
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+import androidx.compose.runtime.retain.retain
+import androidx.compose.ui.platform.LocalContext
+import com.yaz.notes.ui.userWrite
 
 /**
  * The wall of notes: a staggered grid of cards, pinned ones first, a search
@@ -155,24 +120,25 @@ fun NotesListScreen(
     // https://github.com/android/nowinandroid/blob/main/core/ui/src/main/kotlin/com/google/samples/apps/nowinandroid/core/ui/NewsFeed.kt
     // null means "not loaded yet", so the empty message waits for the first list. The state
     // is kept across folder, query and label changes, so no empty flash between two lists.
-    val loaded by produceState<List<Note>?>(
-        initialValue = null,
-        key1 = folder,
-        key2 = query,
-        key3 = label,
-    ) {
+    // Retained: the list is there in the first frame on coming back from a note, Settings or the lock, so the grid
+    // finds its place again.
+    val kept = retain { mutableStateOf<List<Note>?>(null) }
+    val loaded by kept
+    LaunchedEffect(folder, query, label) {
         val flow = when {
-            query.isNotBlank() -> repository.search(query)
+            // The search stays in the place shown (NotallyX's BaseNoteDao.getByKeyword takes the folder and label).
+            query.isNotBlank() -> repository.search(query, folder, label)
             label != null -> repository.observeLabel(label)
             else -> repository.observeFolder(folder)
         }
-        flow.collect { value = it }
+        flow.collect { kept.value = it }
     }
     val notes = loaded.orEmpty()
     val allLabels by produceState(initialValue = emptyList<String>()) {
         repository.observeLabels().collect { value = it }
     }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     // Selection lives here: leaving the screen drops it, which is what
     // someone expects after opening a note.
@@ -214,7 +180,7 @@ fun NotesListScreen(
     }
 
     fun act(block: suspend () -> Unit) {
-        scope.launch { block() }
+        scope.userWrite(context) { block() }
         clear()
     }
 
@@ -278,6 +244,8 @@ fun NotesListScreen(
                         }
                     }
 
+                    // Cards fade on the theme's effects spec and move on its spatial spec, never on animateItem's own.
+                    val motion = MaterialTheme.motionScheme
                     LazyVerticalStaggeredGrid(
                         columns = StaggeredGridCells.Fixed(gridColumns),
                         state = gridState,
@@ -367,7 +335,7 @@ fun NotesListScreen(
                                     timestamp = timestamp,
                                     selected = note.id in selected,
                                     modifier = Modifier
-                                        .animateItem()
+                                        .animateItem(motion.defaultEffectsSpec(), motion.defaultSpatialSpec(), motion.defaultEffectsSpec())
                                         .onGloballyPositioned { cards.put(note.id, it) }
                                         // Hidden in place while HoldMenu lifts its copy (HoldMenu.kt's caller).
                                         .graphicsLayer { alpha = if (held?.first?.id == note.id) 0f else 1f },
@@ -388,7 +356,7 @@ fun NotesListScreen(
                                 timestamp = timestamp,
                                 selected = note.id in selected,
                                 modifier = Modifier
-                                    .animateItem()
+                                    .animateItem(motion.defaultEffectsSpec(), motion.defaultSpatialSpec(), motion.defaultEffectsSpec())
                                     .onGloballyPositioned { cards.put(note.id, it) }
                                     .graphicsLayer { alpha = if (held?.first?.id == note.id) 0f else 1f },
                             )
@@ -420,7 +388,8 @@ fun NotesListScreen(
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 } else {
-                    if (folder == Folder.DELETED && notes.isNotEmpty()) {
+                    // Not while a query is typed: the screen then shows a part of the trash, the button would take all.
+                    if (folder == Folder.DELETED && label == null && query.isBlank() && notes.isNotEmpty()) {
                         // On the right, clear of the dock, so emptying the
                         // bin is never a neighbour of a button pressed by
                         // habit.
@@ -480,7 +449,8 @@ fun NotesListScreen(
         }
     }
 
-    // A note held still: its actions as HoldMenu's groups, the selection bar's own for the place on screen, in the
+    // A note held still opens the kit's menu (ui/component/HoldMenu.kt), no longer a port of this screen's own:
+    // its actions as HoldMenu's groups, the selection bar's own for the place on screen, in the
     // bar's order (Select first), the dangerous one last in red. Each runs the bar's handler of this screen
     // (onPin, onArchive, onTrash, onRestore, onDeleteForever, onColor, onLabels, onExport) on that note alone; Colour,
     // Labels, Export and Delete for good open the bar's own dialogs, aimed at it.
@@ -503,7 +473,7 @@ fun NotesListScreen(
             when (folder) {
                 Folder.DELETED -> {
                     add(HoldAction(ImageVector.vectorResource(R.drawable.ic_restore), stringResource(R.string.action_restore)) {
-                        scope.launch { repository.restore(one) }
+                        scope.userWrite(context) { repository.restore(one) }
                     })
                     add(HoldAction(ImageVector.vectorResource(R.drawable.ic_delete), stringResource(R.string.action_delete_forever), danger = true) {
                         aimed = one
@@ -512,7 +482,7 @@ fun NotesListScreen(
                 }
                 Folder.ARCHIVED -> {
                     add(HoldAction(ImageVector.vectorResource(R.drawable.ic_unarchive), stringResource(R.string.action_unarchive)) {
-                        scope.launch { repository.restore(one) }
+                        scope.userWrite(context) { repository.restore(one) }
                     })
                 }
                 Folder.NOTES -> {
@@ -521,10 +491,10 @@ fun NotesListScreen(
                         HoldAction(
                             ImageVector.vectorResource(if (pin) R.drawable.ic_pin else R.drawable.ic_pin_off),
                             stringResource(if (pin) R.string.action_pin else R.string.action_unpin),
-                        ) { scope.launch { repository.setPinned(one, pin) } },
+                        ) { scope.userWrite(context) { repository.setPinned(one, pin) } },
                     )
                     add(HoldAction(ImageVector.vectorResource(R.drawable.ic_archive), stringResource(R.string.action_archive)) {
-                        scope.launch { repository.archive(one) }
+                        scope.userWrite(context) { repository.archive(one) }
                     })
                 }
             }
@@ -542,7 +512,7 @@ fun NotesListScreen(
                     exporting = true
                 })
                 add(HoldAction(ImageVector.vectorResource(R.drawable.ic_delete), stringResource(R.string.action_delete), danger = true) {
-                    scope.launch { repository.moveToTrash(one) }
+                    scope.userWrite(context) { repository.moveToTrash(one) }
                 })
             }
         }
@@ -583,13 +553,12 @@ fun NotesListScreen(
         },
         onLabel = { name, on ->
             val picked = targets
-            scope.launch { repository.setLabel(picked, name, on) }
+            scope.userWrite(context) { repository.setLabel(picked, name, on) }
         },
         onEmpty = {
-            // Everything in the bin, not just what is selected.
-            val binned = notes.map { it.id }
+            // Everything in the bin as the database has it, never the list shown, which may be another place's.
             act {
-                val files = repository.deleteForever(binned)
+                val files = repository.emptyTrash()
                 for (file in files) AppGraph.attachments.delete(file)
             }
         },
@@ -870,313 +839,4 @@ private fun folderHint(folder: Folder): Int = when (folder) {
     Folder.NOTES -> R.string.search_notes
     Folder.ARCHIVED -> R.string.search_archive
     Folder.DELETED -> R.string.search_trash
-}
-
-/**
- * The suite's long press menu for a held note, Frontr's HoldMenu (the panes kit's, which Notes keeps out of its sync,
- * apps.conf skip): the note lifts out of its place, crisp, over the wall blurred 24 dp under the dim (BlurBehind), and
- * travels to the middle of the screen; under it the actions are GlassMenu's grouped menu, every row centred, the
- * dangerous ones last in a group of their own in the error colour ([HoldPalette]). The whole block is centred both ways.
- * A tap outside or Back closes it, the note travelling back to its place first.
- * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/HoldMenu.kt#HoldMenu
- * [bounds] are the card's in the root's coordinates (CardBounds), so the view's own place on the screen is added as is.
- * not ported: reactions, chosen, onReact, onMoreReactions, moreIcon, rowSize, rowY (the bar of emoji over the item:
- * notes have no reactions), haptics (it ticks only for a reaction; the wall gives the long press its own),
- * LocalReadableInset (the wall has no readable column: the window is the column)
- */
-@Composable
-private fun HoldMenu(
-    bounds: Rect,
-    actions: List<HoldAction>,
-    onDismiss: () -> Unit,
-    held: @Composable () -> Unit,
-) {
-    val density = LocalDensity.current
-    val gap = with(density) { 10.dp.roundToPx() }
-    val edge = with(density) { 12.dp.roundToPx() }
-    var listSize by remember { mutableStateOf(IntSize.Zero) }
-    // The pane's height with all its rows, reported by HoldPalette, whatever room it is given.
-    var naturalPane by remember { mutableIntStateOf(0) }
-    // The item's own window: the bounds are in its coordinates, the dialog's window may sit elsewhere.
-    val host = LocalView.current
-    val heldBounds = bounds
-    // The item's lift (0 at rest, 1 lifted) and the veil and panes' fade. Closing runs the lift back to 0 while the
-    // veil and panes fade, then calls onDismiss, so nothing drops in one frame.
-    val rise = remember { Animatable(0f) }
-    val fade = remember { Animatable(1f) }
-    // The item's way from its own place (0) to its centred one (1).
-    val travel = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
-    var closing by remember { mutableStateOf(false) }
-    var dialogWindow by remember { mutableStateOf<android.view.Window?>(null) }
-    // [after] runs once the menu is gone: an action starts on an item that is back in place.
-    fun close(after: () -> Unit = {}) {
-        if (closing) return
-        closing = true
-        scope.launch {
-            // One progress, 250 ms accelerating (SystemUI's STANDARD_ACCELERATE, PathInterpolator(0.3, 0, 1, 1)),
-            // fades the veil, the panes, the blur and the dim while the copy springs back; whichever ends last.
-            val fading = launch { fade.animateTo(0f, tween(250, easing = CubicBezierEasing(0.3f, 0f, 1f, 1f))) }
-            // The item travels back to its own place on the spring it came by.
-            val back = launch { travel.animateTo(0f, spring(SpringDefaultSpatialDamping, SpringDefaultSpatialStiffness)) }
-            rise.animateTo(0f, spring(dampingRatio = 1f, stiffness = 500f))
-            fading.join()
-            back.join()
-            // Hide the window, then dismiss: the original card shows in this same frame.
-            dialogWindow?.decorView?.visibility = android.view.View.INVISIBLE
-            onDismiss()
-            after()
-        }
-    }
-    // A window of its own over the screen, which the app blurs behind it: Dialog with usePlatformDefaultWidth = false
-    // and decorFitsSystemWindows = false, BlurBehind and rememberCrossWindowBlur from ZoneDialog.kt.
-    Dialog(
-        onDismissRequest = { close() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        // The activity's own screen blurred 24 dp (Android 12 and later); below, BlurBehind gives a stronger dim.
-        val blur = rememberCrossWindowBlur()
-        val dialogView = LocalView.current
-        LaunchedEffect(dialogView) { dialogWindow = (dialogView.parent as? DialogWindowProvider)?.window }
-        // Blur and dim rise with the lift and fall with the close, the window's own animations off.
-        BlurBehind(
-            radiusDp = 24,
-            blur = blur,
-            strength = { minOf(rise.value.coerceIn(0f, 1f), fade.value) },
-            noWindowAnimation = true,
-        )
-        // Where the dialog's window starts on the screen, against the item's.
-        var origin by remember { mutableStateOf<Offset?>(null) }
-        val bounds = origin?.let { at ->
-            val hostAt = IntArray(2).also { host.getLocationOnScreen(it) }
-            heldBounds.translate(Offset(hostAt[0].toFloat(), hostAt[1].toFloat()) - at)
-        } ?: heldBounds
-        Box(
-            Modifier
-                .fillMaxSize()
-                .onGloballyPositioned { origin = it.positionOnScreen() }
-                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = { close() }),
-        ) {
-            var window by remember { mutableStateOf(IntSize.Zero) }
-            Box(Modifier.fillMaxSize().onSizeChanged { window = it })
-            // The actions are centred in the window: Alignment.CenterHorizontally aligns their width in the window's,
-            // (space - size) / 2 rounded, the same in both directions. The item keeps its own x.
-            val layoutDirection = LocalLayoutDirection.current
-            fun xFor(width: Int): Int = Alignment.CenterHorizontally.align(width, window.width, layoutDirection)
-            // The item itself, above the veil, lifted a little.
-            LaunchedEffect(Unit) { rise.animateTo(1f, spring(dampingRatio = 0.5f, stiffness = 500f)) }
-            // Nothing is drawn until the window's origin and every size are measured: no frame at a guessed place.
-            val ready = origin != null && window.width > 0 && listSize != IntSize.Zero
-            // Once measured, the item travels from its own place to its centred one on Material 3 Expressive's default
-            // spatial spring, the defaultSpatialSpec of MotionScheme.expressive().
-            LaunchedEffect(ready) {
-                if (ready && !closing) travel.animateTo(1f, spring(SpringDefaultSpatialDamping, SpringDefaultSpatialStiffness))
-            }
-            // The room is the window less the system bars (WindowInsets.safeDrawing) and the edge margin. The block (the
-            // lifted item, the gap and the groups) is centred in it, always. Taller than the room (the 200 % font, a
-            // tall note), the item stays whole if it fits with a first part of the pane, else it is clipped to a
-            // quarter of the window with a soft fade at the cut, then the pane takes the rest and its groups scroll.
-            val bars = WindowInsets.safeDrawing
-            val top = bars.getTop(density) + edge
-            val bottomLimit = window.height - bars.getBottom(density) - edge
-            val msgTop = bounds.top.roundToInt()
-            val msgH = bounds.height.roundToInt()
-            // The lift below (scale up to 1.05 around the centre, 4 dp up) draws the item beyond its bounds: its top
-            // edge rises by half the growth plus 4 dp, its bottom edge drops by half the growth less 4 dp; the gaps
-            // are kept beyond those edges.
-            val rise4 = with(density) { 4.dp.roundToPx() }
-            // The lift's scale is capped so the copy is never wider than the window less a 16 dp gutter on each side.
-            val gutter = with(density) { 16.dp.toPx() }
-            val liftScale = if (window.width > 0 && bounds.width > 0f) minOf(1.05f, (window.width - 2 * gutter) / bounds.width) else 1.05f
-            val growth = (msgH * (liftScale - 1f) / 2f).roundToInt()
-            val liftTop = growth + rise4
-            val liftBottom = (growth - rise4).coerceAtLeast(0)
-            // Lifted, the copy's edges are brought inside the gutter when they would cross it, the shift growing with
-            // the lift so the copy still starts exactly on the original.
-            val liftedLeft = bounds.center.x - bounds.width * liftScale / 2f
-            val liftedRight = bounds.center.x + bounds.width * liftScale / 2f
-            val inward = (gutter - liftedLeft).coerceAtLeast(0f) - (liftedRight - (window.width - gutter)).coerceAtLeast(0f)
-            // What goes above the item's lifted top: only the lift (no reactions bar).
-            val headH = liftTop
-            val total = bottomLimit - top
-            val stacked = window.height > 0 && headH + msgH + liftBottom + gap + naturalPane > total
-            val paneMin = minOf(naturalPane, with(density) { 220.dp.roundToPx() })
-            val shownH = if (!stacked || total - headH - gap - liftBottom - msgH >= paneMin) msgH else minOf(msgH, window.height / 4)
-            val paneRoom = total - headH - shownH - liftBottom - gap
-            val stackH = headH + shownH + liftBottom + gap + minOf(naturalPane, paneRoom).coerceAtLeast(0)
-            val stackTop = top + Alignment.CenterVertically.align(stackH, total).coerceAtLeast(0)
-            val msgY = stackTop + headH
-            val listY = msgY + shownH + liftBottom + gap
-            val paneMax = if (window.height <= 0) Dp.Unspecified else with(density) { paneRoom.coerceAtLeast(0).toDp() }
-            // The item itself, above the veil, lifted a little; clipped with a fade when only part of it fits. It is
-            // drawn from its own place to its centred one as [travel] goes from 0 to 1.
-            val clipped = shownH < msgH
-            Box(
-                Modifier
-                    .offset { IntOffset(bounds.left.roundToInt(), msgTop + ((msgY - msgTop) * travel.value).roundToInt()) }
-                    // fixed size: the held item's own measured bounds, so the copy lands exactly on the original
-                    .size(with(density) { bounds.width.toDp() }, with(density) { shownH.toDp() })
-                    .graphicsLayer {
-                        alpha = if (ready) 1f else 0f
-                        val s = 1f + (liftScale - 1f) * rise.value
-                        scaleX = s
-                        scaleY = s
-                        translationX = if (window.width > 0) inward * rise.value else 0f
-                        translationY = -4.dp.toPx() * rise.value
-                    }
-                    // Cut short, the end fades out instead of ending on a hard line: the layer is drawn offscreen and a
-                    // gradient from opaque to transparent is drawn over its last 48 dp with BlendMode.DstIn.
-                    .then(
-                        if (clipped) {
-                            Modifier
-                                .clipToBounds()
-                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                .drawWithContent {
-                                    drawContent()
-                                    drawRect(
-                                        brush = Brush.verticalGradient(
-                                            colors = listOf(Color.Black, Color.Transparent),
-                                            startY = size.height - 48.dp.toPx(),
-                                            endY = size.height,
-                                        ),
-                                        blendMode = BlendMode.DstIn,
-                                    )
-                                }
-                        } else {
-                            Modifier
-                        },
-                    ),
-            ) {
-                if (clipped) {
-                    // fixed size: the item laid out at its whole measured bounds, then cut by the box above
-                    Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).size(with(density) { bounds.width.toDp() }, with(density) { msgH.toDp() })) { held() }
-                } else {
-                    held()
-                }
-            }
-
-            HoldPalette(
-                actions,
-                { after -> close(after) },
-                Modifier
-                    .offset { IntOffset(xFor(listSize.width), listY) }
-                    .onSizeChanged { listSize = it }
-                    .graphicsLayer { alpha = if (ready) fade.value else 0f },
-                maxHeight = paneMax,
-                onNatural = { naturalPane = it },
-            )
-        }
-    }
-}
-
-/**
- * One action of a held note's menu: its icon, its word, red when it takes something away.
- * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/HoldMenu.kt#HoldAction
- */
-private data class HoldAction(val icon: ImageVector, val label: String, val danger: Boolean = false, val run: () -> Unit)
-
-/**
- * The actions as Material 3 Expressive's grouped menu, in the kit's glass: GlassMenu.kt's DropdownMenuGroup and
- * DropdownMenuItem, the groups spaced by GroupSpacing. Every action that takes nothing away in a first group, in the
- * caller's order; the dangerous ones in a last group of their own, word and icon in the error colour. The column is
- * GlassMenu's width, 280 dp at most, never wider than the window less 16 dp on each side; each group grows in a beat
- * after the one above it ([popIn]) and each row rises into it, one after the other. Taller than [maxHeight], the groups
- * scroll and the column stays on screen.
- * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/HoldMenu.kt#HoldPalette
- */
-@Composable
-private fun HoldPalette(
-    actions: List<HoldAction>,
-    onClose: (after: () -> Unit) -> Unit,
-    modifier: Modifier,
-    maxHeight: Dp = Dp.Unspecified,
-    onNatural: (Int) -> Unit = {},
-) {
-    val density = LocalDensity.current
-    val width = minOf(HoldMenuWidth, (LocalConfiguration.current.screenWidthDp - 2 * 16).dp.coerceAtLeast(0.dp))
-    val groups = listOf(actions.filterNot { it.danger }, actions.filter { it.danger }).filter { it.isNotEmpty() }
-    // The groups' whole height, whatever room they are given; past [maxHeight] the column scrolls.
-    var natural by remember { mutableIntStateOf(0) }
-    val scrolls = maxHeight.isSpecified && natural > with(density) { maxHeight.roundToPx() }
-    val scrollState = rememberScrollState()
-    // Over the dimmed screen in a window of its own the groups float on no backdrop, as GlassMenu provides it.
-    CompositionLocalProvider(LocalGlassBackdrop provides null) {
-        Column(
-            modifier
-                .widthIn(max = width)
-                .then(if (scrolls) Modifier.heightIn(max = maxHeight).verticalScroll(scrollState) else Modifier),
-        ) {
-            Column(
-                Modifier.onSizeChanged {
-                    natural = it.height
-                    onNatural(it.height)
-                },
-                verticalArrangement = Arrangement.spacedBy(GroupSpacing),
-            ) {
-                groups.forEachIndexed { index, group ->
-                    Box(Modifier.popIn(index + 1)) {
-                        DropdownMenuGroup(index = index, count = groups.size) {
-                            group.forEachIndexed { i, action ->
-                                val order = groups.take(index).sumOf { it.size } + i
-                                val rise = remember { Animatable(1f) }
-                                LaunchedEffect(Unit) {
-                                    delay(30L * order)
-                                    rise.animateTo(0f, spring(dampingRatio = 0.5f, stiffness = 500f))
-                                }
-                                val color = if (action.danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
-                                Box(
-                                    Modifier.graphicsLayer {
-                                        translationY = rise.value * 8.dp.toPx()
-                                        alpha = 1f - rise.value
-                                    },
-                                ) {
-                                    DropdownMenuItem(
-                                        text = action.label,
-                                        onClick = { onClose(action.run) },
-                                        color = color,
-                                        leadingIcon = {
-                                            Icon(
-                                                action.icon,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(24.dp),
-                                                tint = if (action.danger) color else LocalContentColor.current,
-                                            )
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// GlassMenu.kt's MenuWidth (private there): the grouped menu's width.
-private val HoldMenuWidth = 280.dp
-
-// Material 3 Expressive's default spatial spring, the tokens MotionScheme.expressive() builds its defaultSpatialSpec from
-// (ExpressiveMotionTokens is internal to material3).
-// https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/tokens/ExpressiveMotionTokens.kt#SpringDefaultSpatialDamping
-private const val SpringDefaultSpatialDamping = 0.8f
-private const val SpringDefaultSpatialStiffness = 380.0f
-
-/**
- * Grows from small with a spring, the second part a beat after the first.
- * https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/HoldMenu.kt#popIn
- */
-@Composable
-private fun Modifier.popIn(order: Int): Modifier {
-    val grow = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        delay(30L * order)
-        grow.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 600f))
-    }
-    return graphicsLayer {
-        val s = 0.6f + 0.4f * grow.value
-        scaleX = s
-        scaleY = s
-        alpha = grow.value.coerceIn(0f, 1f)
-    }
 }

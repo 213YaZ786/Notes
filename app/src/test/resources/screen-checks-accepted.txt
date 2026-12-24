@@ -1,0 +1,1 @@
+# Accepted findings of the screen checks (ui/ScreenChecks.kt): rule | picture prefix | element prefix | reason

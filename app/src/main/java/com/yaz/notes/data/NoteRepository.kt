@@ -1,14 +1,17 @@
 package com.yaz.notes.data
 
+import com.yaz.notes.data.db.NoteRows
 import com.yaz.notes.data.db.NotesDatabase
 import com.yaz.notes.data.db.AttachmentEntity
 import com.yaz.notes.data.db.LabelEntity
 import com.yaz.notes.model.Attachment
 import com.yaz.notes.model.Folder
 import com.yaz.notes.model.FtsQuery
+import com.yaz.notes.model.ListItem
 import com.yaz.notes.model.Note
 import com.yaz.notes.model.NoteColor
 import com.yaz.notes.model.NoteRules
+import com.yaz.notes.model.NoteType
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -37,10 +40,14 @@ class NoteRepository(
 
     suspend fun getNote(id: Long): Note? = notes.getNote(id)?.toModel()
 
-    /** Notes outside the trash matching every word typed, as prefixes. */
-    fun search(text: String): Flow<List<Note>> {
+    /**
+     * Notes of the place shown matching every word typed, as prefixes: from the notes without a label, the notes and
+     * the archive; with a label, that label outside the trash; from the archive or the trash, that place only.
+     */
+    fun search(text: String, folder: Folder = Folder.NOTES, label: String? = null): Flow<List<Note>> {
         val match = FtsQuery.build(text) ?: return flowOf(emptyList())
-        return notes.search(match).map { rows -> rows.map { it.toModel() } }
+        val folders = if (folder == Folder.NOTES) listOf(Folder.NOTES, Folder.ARCHIVED) else listOf(folder)
+        return notes.getByKeyword(match, folders.map { it.name }, label).map { rows -> rows.map { it.toModel() } }
     }
 
     suspend fun count(): Int = notes.count()
@@ -86,8 +93,72 @@ class NoteRepository(
     /** Back to the main list, from the archive or the trash. */
     suspend fun restore(ids: List<Long>) = notes.moveTo(ids, Folder.NOTES.name, null)
 
-    /** Returns the attachment files that must now be deleted from storage. */
+    /** Deletes those of [ids] that are in the trash. Returns the attachment files that must now be deleted. */
     suspend fun deleteForever(ids: List<Long>): List<String> = notes.deleteForever(ids)
+
+    /** Deletes everything in the trash, as the database has it now. Returns the attachment files to delete. */
+    suspend fun emptyTrash(): List<String> = notes.emptyTrash()
+
+    // A backup or an import
+
+    /**
+     * The id of a note already here that is [note]: same type, title, text, creation date and number of files,
+     * outside the trash (or both in it, so a second restore adds nothing to the trash either). Null when there is
+     * none. The source compares type, title and text.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/imports/NotesImporter.kt#findDuplicateId
+     */
+    suspend fun findDuplicateId(note: Note): Long? {
+        val clean = NoteRules.sanitize(note)
+        val titleMatches = notes.getByTitle(clean.title, clean.folder == Folder.DELETED).map { it.toModel() }
+        if (titleMatches.isEmpty()) return null
+        val target = normalizeContent(clean)
+        return titleMatches
+            .firstOrNull { existing ->
+                existing.type == clean.type &&
+                    existing.createdAt == clean.createdAt &&
+                    existing.attachments.size == clean.attachments.size &&
+                    normalizeContent(existing) == target
+            }
+            ?.id
+    }
+
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/imports/NotesImporter.kt#normalizeContent
+    private fun normalizeContent(note: Note): String {
+        val raw = if (note.type == NoteType.NOTE) note.body else note.items.toText()
+        return raw.replace("\r\n", "\n")
+            .replace("\r", "\n")
+            .trim()
+            .replace("\n+".toRegex(), "\n")
+            .replace("[\t ]+".toRegex(), " ")
+    }
+
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/model/ModelExtensions.kt#toText
+    private fun List<ListItem>.toText() = buildString {
+        for (item in this@toText) {
+            val check = if (item.checked) "[\u2713]" else "[ ]"
+            val childIndentation = "    ".repeat(item.indent)
+            appendLine("$childIndentation$check ${item.body}")
+        }
+    }
+
+    /**
+     * Adds [baseNotes], each with its files already written to storage under the names it gives, and [labels], in one
+     * transaction: all of them or none. Returns how many notes went in. Nothing is replaced.
+     */
+    suspend fun importBackup(baseNotes: List<Note>, labels: List<String>): Int = notes.importBackup(
+        baseNotes.map { note ->
+            val clean = NoteRules.sanitize(note.copy(id = 0))
+            NoteRows(
+                note = clean.toEntity(clock(), keepModified = true),
+                spans = clean.spanRows(),
+                items = clean.itemRows(),
+                labels = clean.labels,
+                reminders = clean.reminderRows(),
+                files = clean.attachments.mapIndexed { position, attachment -> attachmentRow(0, attachment, position) },
+            )
+        },
+        labels.mapNotNull { NoteRules.normalizeLabel(it) }.map { LabelEntity(it) },
+    )
 
     /** Deletes notes in the trash for more than [days]. Returns their attachment files. */
     suspend fun purgeTrash(days: Int = NoteRules.TRASH_DAYS): PurgeResult {
@@ -97,18 +168,19 @@ class NoteRepository(
     }
 
     suspend fun addAttachment(noteId: Long, attachment: Attachment, position: Int): Long =
-        notes.insertAttachment(
-            AttachmentEntity(
-                noteId = noteId,
-                kind = attachment.kind,
-                fileName = attachment.fileName,
-                mimeType = attachment.mimeType,
-                sizeBytes = attachment.sizeBytes,
-                durationMs = attachment.durationMs,
-                position = position,
-                createdAt = if (attachment.createdAt > 0) attachment.createdAt else clock(),
-            ),
-        )
+        notes.insertAttachment(attachmentRow(noteId, attachment, position))
+
+    // The row addAttachment builds, shared with the import.
+    private fun attachmentRow(noteId: Long, attachment: Attachment, position: Int) = AttachmentEntity(
+        noteId = noteId,
+        kind = attachment.kind,
+        fileName = attachment.fileName,
+        mimeType = attachment.mimeType,
+        sizeBytes = attachment.sizeBytes,
+        durationMs = attachment.durationMs,
+        position = position,
+        createdAt = if (attachment.createdAt > 0) attachment.createdAt else clock(),
+    )
 
     /** Returns the file to delete, or null when the row did not exist. */
     suspend fun removeAttachment(id: Long): String? {

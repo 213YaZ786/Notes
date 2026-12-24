@@ -18,10 +18,12 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.notes.NotesSurface
+import com.yaz.notes.model.AppSettings
 import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.model.NoteType
+import com.yaz.notes.model.ThemeMode
 import com.yaz.notes.ui.notes.NoteEditorScreen
-import com.yaz.notes.ui.theme.NotesTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -112,7 +114,8 @@ class EditorScreenshotTest : ScreenshotBase() {
         val shelf = Shelf.full(compose.activity.applicationContext)
         try {
             compose.activity.setContent {
-                NotesTheme(darkTheme = false, dynamicColor = false) {
+                // The app's own root, so the editor is drawn as on the phone: look, ground and content colour.
+                NotesSurface(AppSettings(themeMode = ThemeMode.LIGHT), dynamicColor = false) {
                     NoteEditorScreen(
                         noteId = shelf.colouredId,
                         newType = NoteType.NOTE,
@@ -149,7 +152,8 @@ class EditorScreenshotTest : ScreenshotBase() {
         val shelf = Shelf.full(compose.activity.applicationContext)
         try {
             compose.activity.setContent {
-                NotesTheme(darkTheme = false, dynamicColor = false) {
+                // The app's own root, so the editor is drawn as on the phone: look, ground and content colour.
+                NotesSurface(AppSettings(themeMode = ThemeMode.LIGHT), dynamicColor = false) {
                     NoteEditorScreen(
                         noteId = shelf.colouredId,
                         newType = NoteType.NOTE,

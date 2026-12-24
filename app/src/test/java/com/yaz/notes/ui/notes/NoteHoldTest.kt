@@ -16,11 +16,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.notes.NotesSurface
+import com.yaz.notes.model.AppSettings
 import com.yaz.notes.model.DockItem
 import com.yaz.notes.model.Folder
 import com.yaz.notes.model.NoteTimestamp
+import com.yaz.notes.model.ThemeMode
 import com.yaz.notes.screenshot.Shelf
-import com.yaz.notes.ui.theme.NotesTheme
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -58,7 +60,8 @@ class NoteHoldTest {
     private fun wall(folder: Folder = Folder.NOTES, ready: String = "Passport renewal") {
         val notes = Shelf.full(compose.activity.applicationContext).also { shelf = it }
         compose.setContent {
-            NotesTheme(darkTheme = false, dynamicColor = false) {
+            // The app's own root, so the wall is drawn as on the phone: look, ground and content colour.
+            NotesSurface(AppSettings(themeMode = ThemeMode.LIGHT), dynamicColor = false) {
                 NotesListScreen(
                     folder = folder,
                     label = null,

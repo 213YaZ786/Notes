@@ -58,9 +58,7 @@
     <string name="backup_password_open">Mot de passe de cette sauvegarde</string>
     <string name="backup_password_short">Au moins %d caractères</string>
     <string name="backup_password_mismatch">Les deux mots de passe sont différents</string>
-    <string name="backup_done">Sauvegarde enregistrée : %1$d notes, %2$d fichiers</string>
     <string name="backup_failed">La sauvegarde n\'a pas pu être écrite</string>
-    <string name="restore_done">Restauré : %1$d notes, %2$d fichiers</string>
     <string name="restore_failed">Rien restauré, mot de passe incorrect ou fichier abîmé</string>
     <string name="action_menu">Ouvrir le menu</string>
     <string name="action_search">Rechercher</string>
@@ -114,7 +112,6 @@
     <string name="delete_forever_message">Ces notes et leurs fichiers partent définitivement</string>
     <string name="notally_import">Importer depuis Notally</string>
     <string name="notally_import_summary">Ajoute les notes d\'un zip de sauvegarde Notally</string>
-    <string name="notally_done">Importé : %1$d notes, %2$d fichiers</string>
     <string name="notally_failed">Pas une sauvegarde Notally, rien importé</string>
     <string name="attachment_add">Ajouter une image</string>
     <string name="attachment_image">Image</string>
@@ -123,6 +120,9 @@
     <string name="attachment_remove">Supprimer</string>
     <string name="attachment_no_player">Lecture des enregistrements plus tard, le fichier est conservé</string>
     <string name="attachment_failed">Cette image n\'a pas pu être ajoutée</string>
+    <string name="note_not_saved">Non enregistrée</string>
+    <string name="note_not_opened">Non ouverte</string>
+    <string name="note_changes_lost">Vos dernières modifications seront perdues</string>
     <string name="settings_glass">Effets verre</string>
     <string name="settings_troubleshooting">Dépannage</string>
     <string name="settings_glass_summary">Boutons et panneaux en verre liquide</string>

@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import com.yaz.notes.ui.component.FloatingSurface
 import com.yaz.notes.ui.glass.LocalGlass
 import com.yaz.notes.ui.glass.glassZone
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -55,12 +54,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.SnapshotStateList
-import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -86,11 +83,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yaz.notes.AppGraph
 import com.yaz.notes.R
-import com.yaz.notes.diagnostics.Diagnostics
 import com.yaz.notes.model.Attachment
-import com.yaz.notes.model.AttachmentKind
 import com.yaz.notes.model.ListItem
-import com.yaz.notes.model.Note
 import com.yaz.notes.model.NoteColor
 import com.yaz.notes.model.NoteStyle
 import com.yaz.notes.model.NoteTimestamp
@@ -98,19 +92,18 @@ import com.yaz.notes.model.NoteTimestamps
 import com.yaz.notes.model.NoteType
 import com.yaz.notes.model.TextSpan
 import com.yaz.notes.model.TextSpans
-import com.yaz.notes.ui.media.ImageLoader
 import com.yaz.notes.ui.component.ZoneSurface
 import com.yaz.notes.ui.theme.noteContainerColor
 import com.yaz.notes.ui.theme.noteContentColor
 import com.yaz.notes.ui.theme.zone
 import java.time.ZoneId
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.yaz.notes.crypto.AttachmentStore
 
 /**
  * One note, open.
@@ -132,36 +125,15 @@ fun NoteEditorScreen(
     // Where the note comes from: the app's encrypted database; a screenshot test hands in one over fixed notes.
     repository: com.yaz.notes.data.NoteRepository = AppGraph.notes,
 ) {
-    var loaded by remember(noteId) { mutableStateOf(noteId == 0L) }
-    var original by remember(noteId) { mutableStateOf(Note(type = newType)) }
-
-    var title by remember(noteId) { mutableStateOf("") }
-    // The body state carries its selection, because styling applies to whatever is
-    // selected and the field is the only place that knows. State-based text field:
-    // https://developer.android.com/develop/ui/compose/text/migrate-state-based
-    // (androidx compose foundation text/input/TextFieldState.kt)
-    val bodyState = remember(noteId) { TextFieldState() }
-    var spans by remember(noteId) { mutableStateOf(emptyList<TextSpan>()) }
-    // A style asked for with nothing selected, waiting for the next
-    // characters. -1 means nothing is waiting.
-    var pending by remember(noteId) { mutableStateOf(-1) }
-
-    // Spans follow the text in the same edit, as the field commits it.
-    // Port of androidx text/input/InputTransformation.kt (originalText against
-    // asCharSequence() in TextFieldBuffer), replacing the old onValueChange that
-    // compared the previous and the next TextFieldValue.
-    // https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/input/InputTransformation.kt
-    // Edits made in code (loading the note) do not pass through it.
-    val spansFollowText = remember(noteId) {
-        InputTransformation {
-            val before = originalText
-            val after = asCharSequence()
-            if (!before.contentEquals(after)) {
-                spans = TextSpans.afterEdit(spans, before.toString(), after.toString(), pending)
-                pending = -1
-            }
-        }
+    // The identifier is saved: a process killed under the screen reads the note again from it, never from 0 when an
+    // identifier was given. Everything else about the note is retained, and is the state's: the body below reads it
+    // by name (with).
+    var savedId by rememberSaveable(noteId) { mutableStateOf(noteId) }
+    val application = LocalContext.current.applicationContext
+    val state = retain(noteId, newType, repository) {
+        NoteEditorState(savedId, newType, repository, AttachmentStore(application), AppGraph.appScope, application)
     }
+    with(state) {
 
     // Moving the cursor drops a style that was asked for and never used: a
     // selection change with the text unchanged, the old onValueChange's second
@@ -176,126 +148,24 @@ fun NoteEditorScreen(
             lastSelection = selection
         }
     }
-    // The creation date is the note's own, editable in place. While the
-    // field has the focus it holds whatever is being typed, which is often
-    // not a date yet, so the moment itself only moves when the text parses.
-    // A new note is dated the moment it is opened, so the date zone is never
-    // empty and the note never starts flush against the top of the screen.
-    var createdAt by remember(noteId) {
-        mutableStateOf(if (noteId == 0L) System.currentTimeMillis() else 0L)
-    }
-    var dateText by remember(noteId) { mutableStateOf("") }
-    var editingDate by remember(noteId) { mutableStateOf(false) }
-    var color by remember(noteId) { mutableStateOf(NoteColor.DEFAULT) }
-    var pinned by remember(noteId) { mutableStateOf(false) }
-    var type by remember(noteId) { mutableStateOf(newType) }
-    val items = remember(noteId) { mutableListOf<ListItem>().toMutableStateList() }
-    var showColors by remember { mutableStateOf(false) }
-    var showStyles by remember { mutableStateOf(false) }
-    var showExport by remember { mutableStateOf(false) }
-    val attachments = remember(noteId) { mutableListOf<Attachment>().toMutableStateList() }
-    // The identifier the note ends up with. A picture cannot be attached to
-    // a note that does not exist yet, so adding one saves it first.
-    var savedId by remember(noteId) { mutableStateOf(noteId) }
-    // What is already on disk, identifier stripped, so an autosave that would
-    // rewrite the same thing is skipped.
-    var lastWritten by remember(noteId) { mutableStateOf<Note?>(null) }
-    val saveLock = remember(noteId) { Mutex() }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
+    // The locale read from LocalConfiguration, as the Compose platform locals do (https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/platform/AndroidCompositionLocals.android.kt).
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
 
-    LaunchedEffect(noteId) {
-        if (noteId != 0L) {
-            val note = repository.getNote(noteId)
-            if (note != null) {
-                original = note
-                title = note.title
-                // The text goes in with the cursor at 0, as TextFieldValue(note.body) did.
-                // TextFieldState.edit is a code edit: it bypasses the InputTransformation,
-                // so the load is not a user edit. Undo history cleared so undo cannot
-                // return to the empty field (androidx text/input/TextFieldState.kt, UndoState).
-                bodyState.edit {
-                    replace(0, length, note.body)
-                    placeCursorBeforeCharAt(0)
-                }
-                bodyState.undoState.clearHistory()
-                spans = note.spans
-                color = note.color
-                createdAt = note.createdAt
-                pinned = note.pinned
-                type = note.type
-                items.clear()
-                items.addAll(note.items)
-                attachments.clear()
-                attachments.addAll(note.attachments)
-                savedId = note.id
-                lastWritten = note.copy(id = 0L)
-            }
-            loaded = true
-        }
-    }
-
-    // Read at the moment the screen leaves, never a stale copy.
-    val current = rememberUpdatedState(
-        Note(
-            id = savedId,
-            type = type,
-            folder = original.folder,
-            color = color,
-            title = title,
-            body = bodyState.text.toString(),
-            spans = spans,
-            items = items.toList(),
-            labels = original.labels,
-            attachments = attachments.toList(),
-            reminders = original.reminders,
-            pinned = pinned,
-            createdAt = createdAt,
-            modifiedAt = original.modifiedAt,
-            deletedAt = original.deletedAt,
-        ),
-    )
-
-    // Every write goes through this one function, under a lock. Without the
-    // lock, two writes that overlap while the note still has no identifier
-    // would each insert a row, and one note would become two.
-    suspend fun store(note: Note) {
-        saveLock.withLock {
-            // A note opened and left as it was keeps its date and its place in
-            // the list: written only when modified, as NotallyX's
-            // EditActivity.checkSave (isModified) does (github.com/Crustack/NotallyX).
-            if (note.copy(id = 0L) == lastWritten) return@withLock
-            val target = if (savedId != 0L) note.copy(id = savedId) else note
-            val id = repository.save(target)
-            if (id > 0) {
-                savedId = id
-                lastWritten = target.copy(id = 0L)
-            }
-        }
-    }
-
-    fun save() {
-        val note = current.value
-        // appScope, not the screen's scope: the write must finish even though
-        // the screen is already gone.
-        AppGraph.appScope.launch { store(note) }
-    }
-
-    fun leave() {
-        save()
-        onClose()
-    }
+    LaunchedEffect(state) { state.load() }
+    LaunchedEffect(state) { snapshotFlow { state.savedId }.collect { savedId = it } }
+    val close by rememberUpdatedState(onClose)
+    LaunchedEffect(state, state.closed) { if (state.closed) close() }
 
     // The back gesture used to be handled one level up, where it changed the
     // screen without writing anything. That is how a note was lost.
-    BackHandler { leave() }
+    BackHandler { state.leave() }
 
     // A pause of about a second after the last change is enough. It keeps the
     // database quiet while someone types and still means a sudden kill costs
     // a second of text rather than the whole note.
-    LaunchedEffect(noteId, loaded) {
+    LaunchedEffect(state, loaded) {
         if (!loaded) return@LaunchedEffect
-        snapshotFlow { current.value }
+        snapshotFlow { current() }
             .distinctUntilChanged()
             .collectLatest { note ->
                 if (note.copy(id = 0L) == lastWritten) return@collectLatest
@@ -307,56 +177,17 @@ fun NoteEditorScreen(
     // Leaving the app is the case that has to work. onStop calls this back,
     // on a scope that outlives the screen, so the note is on disk before the
     // system is free to kill the process.
-    DisposableEffect(noteId) {
-        AppGraph.onPendingWrite { store(current.value) }
-        onDispose { AppGraph.onPendingWrite(null) }
+    DisposableEffect(state) {
+        AppGraph.onPendingWrite(state) { store(current()) }
+        onDispose { AppGraph.onPendingWrite(state, null) }
     }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    // The note must exist before a file can point at it.
-                    if (savedId == 0L) {
-                        val id = repository.save(current.value, force = true)
-                        if (id > 0) savedId = id
-                    }
-                    if (savedId == 0L) return@launch
-                    val stored = context.contentResolver.openInputStream(uri)?.use { input ->
-                        AppGraph.attachments.write(input)
-                    } ?: return@launch
-                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-                    val attachment = Attachment(
-                        kind = AttachmentKind.IMAGE,
-                        fileName = stored,
-                        mimeType = mime,
-                        sizeBytes = AppGraph.attachments.sizeOf(stored),
-                        createdAt = System.currentTimeMillis(),
-                    )
-                    val rowId = repository.addAttachment(savedId, attachment, attachments.size)
-                    attachments.add(attachment.copy(id = rowId))
-                } catch (cancel: CancellationException) {
-                    // Leaving the screen cancels the coroutine, and
-                    // CancellationException is an Exception. Caught below it would
-                    // be reported as a failure and would break the cancellation.
-                    throw cancel
-                } catch (e: Exception) {
-                    Diagnostics.log.error("media", "adding a picture", e)
-                    Toast.makeText(context, R.string.attachment_failed, Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
+    ) { uri -> if (uri != null) state.addPicture(uri) }
 
-    fun removeAttachment(attachment: Attachment) {
-        attachments.remove(attachment)
-        scope.launch {
-            val file = repository.removeAttachment(attachment.id) ?: return@launch
-            ImageLoader.forget(file)
-            AppGraph.attachments.delete(file)
-        }
+    if (state.unsaved) {
+        ConfirmDialog(R.string.note_not_saved, R.string.note_changes_lost, onConfirm = state::giveUp, onDismiss = state::stay)
     }
 
     val background by animateColorAsState(
@@ -394,7 +225,7 @@ fun NoteEditorScreen(
                         ?: NoteTimestamps.editable(
                             at = if (createdAt > 0) createdAt else System.currentTimeMillis(),
                             zone = ZoneId.systemDefault(),
-                            locale = context.resources.configuration.locales[0],
+                            locale = locale,
                         ),
                     editing = editingDate,
                     text = dateText,
@@ -404,7 +235,7 @@ fun NoteEditorScreen(
                             NoteTimestamps.editable(
                                 at = if (createdAt > 0) createdAt else System.currentTimeMillis(),
                                 zone = ZoneId.systemDefault(),
-                                locale = context.resources.configuration.locales[0],
+                                locale = locale,
                             )
                         } else {
                             ""
@@ -421,7 +252,7 @@ fun NoteEditorScreen(
                     },
                 )
             }
-            AttachmentStrip(attachments = attachments, onRemove = { removeAttachment(it) })
+            AttachmentStrip(attachments = attachments, onRemove = state::removeAttachment)
             if (!loaded) Spacer(modifier = Modifier.weight(1f))
             // A box, not a row: the zone runs the full width and the style
             // buttons float over it, so the band does not stop short of
@@ -438,7 +269,7 @@ fun NoteEditorScreen(
                         StyledEditorField(
                             state = bodyState,
                             spans = { spans },
-                            inputTransformation = spansFollowText,
+                            inputTransformation = state.spansFollowText,
                             placeholder = stringResource(R.string.editor_body),
                             style = MaterialTheme.typography.bodyLarge,
                             // The whole width: the styles left for the dock's Aa.
@@ -543,7 +374,7 @@ fun NoteEditorScreen(
                 colorsOpen = showColors,
                 stylesOpen = if (type == NoteType.NOTE) showStyles else null,
                 onStyles = { showStyles = !showStyles },
-                onBack = { leave() },
+                onBack = state::leave,
                 onPin = { pinned = !pinned },
                 onImage = {
                     picker.launch(
@@ -552,22 +383,8 @@ fun NoteEditorScreen(
                 },
                 onExport = { showExport = true },
                 onColors = { showColors = !showColors },
-                onArchive = {
-                    val note = current.value
-                    AppGraph.appScope.launch {
-                        store(note)
-                        if (savedId > 0) repository.archive(listOf(savedId))
-                    }
-                    onClose()
-                },
-                onTrash = {
-                    val note = current.value
-                    AppGraph.appScope.launch {
-                        store(note)
-                        if (savedId > 0) repository.moveToTrash(listOf(savedId))
-                    }
-                    onClose()
-                },
+                onArchive = state::archive,
+                onTrash = state::trash,
             )
         }
     }
@@ -576,9 +393,10 @@ fun NoteEditorScreen(
     // what someone means by exporting this note.
     ExportControl(
         visible = showExport,
-        notes = { listOf(current.value) },
+        notes = { listOf(current()) },
         onDismiss = { showExport = false },
     )
+    }
 }
 
 /**
@@ -697,8 +515,7 @@ private fun DockButton(action: DockAction, slot: androidx.compose.ui.unit.Dp) {
  * order, Link, Bold, Italic, Strikethrough, Monospace (its code icon) and Clear formatting, each with NotallyX's icon
  * and named for TalkBack by its title.
  * https://raw.githubusercontent.com/PhilKes/NotallyX/main/app/src/main/java/com/philkes/notallyx/presentation/view/note/TextFormattingAdapter.kt#TextFormattingAdapter
- * The bar itself is Notes' own, its letters given way to those toggles, its raw tap kept:
- * https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/ui/notes/NoteEditorScreen.kt#StyleBar
+ * The bar itself is Notes' own, its letters given way to those toggles, its raw tap kept.
  * A toggle on is the kit's chosen zone (ZoneSurface's accent over the glass, secondaryContainer without it), off a
  * plain zone; Clear formatting is never on. Pressed with text selected a toggle styles the selection, or takes the
  * style off when the whole selection carries it (the adapter's checked branch, clearFormatting of that type); pressed
@@ -722,7 +539,6 @@ private fun StyleBar(
     val haptics = LocalHapticFeedback.current
     // One line, unfolded from the dock's Aa, centred above the title. On a window too narrow for the six toggles the
     // line breaks into balanced rows (3 + 3, never 5 + 1), counted as BalancedFlow's perRowFor counts its tiles,
-    // https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/ui/component/BalancedFlow.kt#L86-L90
     // in Compose's FlowRow (https://developer.android.com/develop/ui/compose/layouts/flow).
     BoxWithConstraints(modifier = modifier) {
         val gap = 8.dp
@@ -782,8 +598,7 @@ private fun StyleBar(
  * NotallyX's Toggle: its title for TalkBack and its icon, with the Notes style it turns on and off (none for Clear
  * formatting). Its checked and onToggle are the bar's: the state read from the spans, the handlers passed in.
  * https://raw.githubusercontent.com/PhilKes/NotallyX/main/app/src/main/java/com/philkes/notallyx/presentation/view/note/ToggleAdapter.kt#Toggle
- * The styles are Notes' own (NoteStyle and TextSpan's flags):
- * https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/model/TextSpans.kt#NoteStyle
+ * The styles are Notes' own (NoteStyle and TextSpan's flags).
  */
 private data class Toggle(
     @StringRes val titleResId: Int,
@@ -809,7 +624,6 @@ val STYLE_BUTTONS = TOGGLES.mapNotNull { it.style }
  * one style. Its removeSelectionFromSpans becomes the selection's masks cleared, in TextSpans.toggle's steps (the
  * range clamped, the spans exploded into one mask per character, the masks changed, then imploded).
  * https://raw.githubusercontent.com/PhilKes/NotallyX/main/app/src/main/java/com/philkes/notallyx/presentation/view/misc/StylableEditTextWithHistory.kt#clearFormatting
- * https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/model/TextSpans.kt#toggle
  * not ported: changeTextWithHistory (the spans are not in the field's undo, which holds the text alone)
  * not ported: toggle (its steps only: the selection's masks are cleared, never set)
  */

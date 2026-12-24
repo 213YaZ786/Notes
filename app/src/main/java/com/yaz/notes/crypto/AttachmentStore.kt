@@ -93,12 +93,15 @@ class AttachmentStore(context: Context) {
         File(directory, name).length()
     }
 
-    /** Removes files no note points at any more. Returns how many went. */
-    suspend fun deleteOrphans(keep: Set<String>): Int = withContext(Dispatchers.IO) {
+    /**
+     * Removes files no note points at any more, last modified before [before] (epoch millis): a picture written
+     * between the rows read and the folder listed has no row in [keep] yet. Returns how many went.
+     */
+    suspend fun deleteOrphans(keep: Set<String>, before: Long): Int = withContext(Dispatchers.IO) {
         val files = directory.listFiles() ?: return@withContext 0
         var removed = 0
         for (file in files) {
-            if (file.name !in keep && file.delete()) removed += 1
+            if (file.name !in keep && file.lastModified() < before && file.delete()) removed += 1
         }
         removed
     }

@@ -28,7 +28,8 @@ class NotesApplication : Application() {
         // Store, our installer, is told the app has opened and, at ProcessLifecycleOwner's ON_STOP, that the user
         // has left it; nothing when Store is absent or not ours (core/StoreDoor.kt, the update kit's Updates.arm).
         // The isolated decoder has returned above: it never knocks.
-        StoreDoor.arm(this)
+        // Busy while a backup, a restore or an import runs: Store would replace the app in the middle of it.
+        StoreDoor.arm(this, busy = { AppGraph.jobs.isWorking.value })
     }
 
     // noBackupFilesDir is private to the app and never backed up.

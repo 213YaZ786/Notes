@@ -16,9 +16,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.notes.LongJob
 import java.security.MessageDigest
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -60,6 +64,11 @@ class StoreDoorTest {
     fun setUp() {
         FakeDoor.calls.clear()
         SigningPackageManager.yaz.clear()
+        // StoreDoor is an object, kept from one test to the next: its two flags go back to a new process's.
+        // https://developer.android.com/reference/androidx/lifecycle/ProcessLifecycleOwner
+        for (flag in listOf("armed", "storeOpened")) {
+            StoreDoor::class.java.getDeclaredField(flag).apply { isAccessible = true }.setBoolean(StoreDoor, false)
+        }
     }
 
     // Frontr's StoreLinkTest, its cases on StoreDoor.
@@ -209,6 +218,27 @@ class StoreDoorTest {
         owner.registry.currentState = Lifecycle.State.CREATED
         assertEquals("left", FakeDoor.calls.poll(5, TimeUnit.SECONDS))
         assertNull(FakeDoor.calls.poll(300, TimeUnit.MILLISECONDS))
+    }
+
+    // NotesApplication's busy: a backup, restore or import running (AppGraph's LongJob).
+    // https://developer.android.com/reference/androidx/lifecycle/ProcessLifecycleOwner
+    @Test
+    fun `a running job holds left, and its end out of sight sends it`() {
+        install(STORE, door = doorOf(STORE))
+        SigningPackageManager.yaz += STORE
+        grantDoor(STORE)
+        val owner = Owner()
+        owner.registry.currentState = Lifecycle.State.RESUMED
+        val jobs = LongJob(CoroutineScope(Dispatchers.Default)) { StoreDoor.leave(app) }
+        val end = CompletableDeferred<Unit>()
+        StoreDoor.arm(app, busy = { jobs.isWorking.value }, lifecycle = owner.lifecycle)
+        assertEquals("opened", FakeDoor.calls.poll(5, TimeUnit.SECONDS))
+        assertTrue(jobs.launch { end.await() })
+        assertFalse("one job at a time", jobs.launch { })
+        owner.registry.currentState = Lifecycle.State.CREATED
+        assertNull(FakeDoor.calls.poll(500, TimeUnit.MILLISECONDS))
+        end.complete(Unit)
+        assertEquals("left", FakeDoor.calls.poll(5, TimeUnit.SECONDS))
     }
 
     /** Installs [packageName] signed by [signers], with its [door] if any (SignedPackages.install). */

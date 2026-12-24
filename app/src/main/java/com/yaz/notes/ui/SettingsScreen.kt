@@ -58,7 +58,7 @@ import com.yaz.notes.ui.component.SettingsSectionTitle
 import com.yaz.notes.ui.component.SettingsSwitchTile
 import com.yaz.notes.ui.component.SettingsTile
 import com.yaz.notes.ui.component.SettingsTileGrid
-import kotlinx.coroutines.launch
+import android.content.Context
 
 private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT, THEME, TEXT_SIZE }
 
@@ -68,17 +68,17 @@ private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT, THEME, TE
 // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#appearanceTiles
 // not ported: the "counts", "compact" and "square" tiles (Frontr's posts and avatars, Notes has neither)
 @Composable
-private fun appearanceTiles(settings: AppSettings, repository: SettingsRepository, scope: CoroutineScope) = listOf(
+private fun appearanceTiles(settings: AppSettings, repository: SettingsRepository, scope: CoroutineScope, context: Context) = listOf(
     SettingsSwitchTile(
         id = "black", name = "Pure black", title = "Pure black", icon = SettingsIcons.Night,
         summary = "Deeper blacks in dark mode. Easier on the battery with OLED screens.",
         checked = settings.pureBlack, enabled = settings.themeMode != ThemeMode.LIGHT,
-        onChange = { on -> scope.launch { repository.setPureBlack(on) } }
+        onChange = { on -> scope.userWrite(context) { repository.setPureBlack(on) } }
     ),
     SettingsSwitchTile(
         id = "glass", name = stringResource(R.string.settings_glass), title = stringResource(R.string.settings_glass),
         icon = SettingsIcons.AutoAwesome, summary = stringResource(R.string.settings_glass_summary),
-        checked = settings.glass, onChange = { on -> scope.launch { repository.setGlass(on) } }
+        checked = settings.glass, onChange = { on -> scope.userWrite(context) { repository.setGlass(on) } }
     )
 )
 
@@ -139,7 +139,7 @@ fun SettingsScreen(
         // The switches, then what opens a choice: Theme and Text size as Frontr's Appearance actions
         // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#L446-L458
         // then the date's form, Notes' own.
-        appearance to appearanceTiles(settings, repository, scope) + listOf(
+        appearance to appearanceTiles(settings, repository, scope, context) + listOf(
             SettingsActionTile(
                 id = "theme", name = "Theme", title = "Theme", icon = SettingsIcons.Brightness,
                 value = themeLabel(settings.themeMode), summary = themeLabel(settings.themeMode),
@@ -164,7 +164,7 @@ fun SettingsScreen(
                 icon = SettingsIcons.Lock,
                 summary = stringResource(if (canLock) R.string.settings_lock_summary else R.string.settings_lock_unavailable),
                 checked = settings.lockEnabled, enabled = canLock,
-                onChange = { enabled -> scope.launch { repository.setLockEnabled(enabled) } }
+                onChange = { enabled -> scope.userWrite(context) { repository.setLockEnabled(enabled) } }
             ),
             // What depends on the lock hides with it, as SMS's Relays hide with the encrypted chat off.
             if (settings.lockEnabled) SettingsActionTile(
@@ -269,7 +269,7 @@ fun SettingsScreen(
             title = stringResource(R.string.settings_timestamp),
             options = NoteTimestamp.entries.map { it to timestampLabel(it) },
             selected = settings.noteTimestamp,
-            onPick = { format -> scope.launch { repository.setNoteTimestamp(format) } },
+            onPick = { format -> scope.userWrite(context) { repository.setNoteTimestamp(format) } },
             onDismiss = { dialog = OpenDialog.NONE }
         )
         OpenDialog.LOCK_METHOD -> ChoiceDialog(
@@ -281,14 +281,14 @@ fun SettingsScreen(
                 .map { it to lockMethodLabel(it) },
             selected = settings.lockMethod,
             text = if (canUseBiometrics) null else noBiometrics,
-            onPick = { method -> scope.launch { repository.setLockMethod(method) } },
+            onPick = { method -> scope.userWrite(context) { repository.setLockMethod(method) } },
             onDismiss = { dialog = OpenDialog.NONE }
         )
         OpenDialog.TIMEOUT -> ChoiceDialog(
             title = stringResource(R.string.settings_timeout),
             options = LockPolicy.TIMEOUTS.map { it to timeoutLabel(it) },
             selected = settings.lockTimeoutSeconds,
-            onPick = { seconds -> scope.launch { repository.setLockTimeout(seconds) } },
+            onPick = { seconds -> scope.userWrite(context) { repository.setLockTimeout(seconds) } },
             onDismiss = { dialog = OpenDialog.NONE }
         )
         // Frontr's two Appearance choices, on the kit's ChoiceDialog as there:
@@ -297,14 +297,14 @@ fun SettingsScreen(
             title = "Theme",
             options = ThemeMode.entries.map { it to themeLabel(it) },
             selected = settings.themeMode,
-            onPick = { mode -> scope.launch { repository.setTheme(mode) } },
+            onPick = { mode -> scope.userWrite(context) { repository.setTheme(mode) } },
             onDismiss = { dialog = OpenDialog.NONE }
         )
         OpenDialog.TEXT_SIZE -> ChoiceDialog(
             title = "Text size",
             options = TEXT_SCALES.map { it to textScaleLabel(it) },
             selected = settings.textScale,
-            onPick = { scale -> scope.launch { repository.setTextScale(scale) } },
+            onPick = { scale -> scope.userWrite(context) { repository.setTextScale(scale) } },
             onDismiss = { dialog = OpenDialog.NONE }
         )
         OpenDialog.NONE -> Unit

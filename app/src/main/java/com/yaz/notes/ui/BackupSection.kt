@@ -20,11 +20,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -52,7 +55,8 @@ import com.yaz.notes.diagnostics.Diagnostics
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private sealed interface Ask {
     data class Export(val target: Uri) : Ask
@@ -76,13 +80,19 @@ private sealed interface Ask {
 @Composable
 fun rememberBackupTiles(): List<SettingsActionTile> {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var working by remember { mutableStateOf(false) }
-    var ask by remember { mutableStateOf<Ask?>(null) }
+    // Resources read through LocalResources (https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui-lint/src/main/java/androidx/compose/ui/lint/LocalContextResourcesConfigurationReadDetector.kt).
+    val resources = androidx.compose.ui.platform.LocalResources.current
+    // The jobs outlive this screen, so their state is the process's, not the screen's.
+    // https://developer.android.com/topic/architecture/data-layer#make_an_operation_live_longer_than_the_screen
+    val working by AppGraph.jobs.isWorking.collectAsState()
+    // Retained: coming back from Android's file picker through the lock still asks the password.
+    var ask by retain { mutableStateOf<Ask?>(null) }
 
     // A local function is only visible after its declaration, so this one
-    // stays above every caller. Moving it down broke the build.
-    fun toast(message: String) = Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    // stays above every caller. Moving it down broke the build. The closing
+    // message may come after the screen is gone: the application context shows it.
+    val application = context.applicationContext
+    fun toast(message: String) = Toast.makeText(application, message, Toast.LENGTH_LONG).show()
 
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
@@ -97,28 +107,30 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            working = true
-            scope.launch {
-                try {
+            // https://developer.android.com/topic/architecture/data-layer#make_an_operation_live_longer_than_the_screen
+            AppGraph.jobs.launch {
+                val message = try {
                     val report = AppGraph.notallyImport.importFrom(uri)
-                    toast(
-                        context.getString(
-                            R.string.notally_done,
-                            report.notes,
-                            report.files,
+                    listOfNotNull(
+                        resources.getString(
+                            R.string.notally_imported,
+                            resources.getQuantityString(R.plurals.count_notes, report.notes, report.notes),
+                            resources.getQuantityString(R.plurals.count_files, report.files, report.files),
                         ),
-                    )
+                        report.alreadyThere.takeIf { it > 0 }
+                            ?.let { resources.getString(R.string.count_already_there, it) },
+                        report.missingFiles.takeIf { it > 0 }
+                            ?.let { resources.getQuantityString(R.plurals.count_missing, it, it) },
+                    ).joinToString(", ")
                 } catch (cancel: CancellationException) {
-                    // Leaving the screen cancels the coroutine, and
                     // CancellationException is an Exception. Caught below it would
                     // be reported as a failure and would break the cancellation.
                     throw cancel
                 } catch (e: Exception) {
                     Diagnostics.log.error("import", "reading a Notally backup", e)
-                    toast(context.getString(R.string.notally_failed))
-                } finally {
-                    working = false
+                    resources.getString(R.string.notally_failed)
                 }
+                withContext(Dispatchers.Main) { toast(message) }
             }
         }
     }
@@ -163,7 +175,9 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
         ),
     )
 
-    when (val current = ask) {
+    // No password is saved or retained: with no registry for the fields' saveable state, what is typed goes with the
+    // dialog.
+    CompositionLocalProvider(LocalSaveableStateRegistry provides null) { when (val current = ask) {
         null -> Unit
         is Ask.Export -> PasswordDialog(
             title = stringResource(R.string.backup_export),
@@ -172,26 +186,32 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
             onDismiss = { ask = null },
         ) { password ->
             ask = null
-            working = true
-            scope.launch {
-                try {
+            // https://developer.android.com/topic/architecture/data-layer#make_an_operation_live_longer_than_the_screen
+            AppGraph.jobs.launch {
+                val message = try {
                     val report = AppGraph.backup.writeTo(
                         current.target,
                         password.toCharArray(),
                         System.currentTimeMillis(),
                     )
-                    toast(context.getString(R.string.backup_done, report.notes, report.files))
+                    listOfNotNull(
+                        resources.getString(
+                            R.string.backup_saved,
+                            resources.getQuantityString(R.plurals.count_notes, report.notes, report.notes),
+                            resources.getQuantityString(R.plurals.count_files, report.files, report.files),
+                        ),
+                        report.missing.takeIf { it > 0 }
+                            ?.let { resources.getQuantityString(R.plurals.count_missing, it, it) },
+                    ).joinToString(", ")
                 } catch (cancel: CancellationException) {
-                    // Leaving the screen cancels the coroutine, and
                     // CancellationException is an Exception. Caught below it would
                     // be reported as a failure and would break the cancellation.
                     throw cancel
                 } catch (e: Exception) {
                     Diagnostics.log.error("backup", "writing the backup", e)
-                    toast(context.getString(R.string.backup_failed))
-                } finally {
-                    working = false
+                    resources.getString(R.string.backup_failed)
                 }
+                withContext(Dispatchers.Main) { toast(message) }
             }
         }
         is Ask.Restore -> PasswordDialog(
@@ -201,26 +221,35 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
             onDismiss = { ask = null },
         ) { password ->
             ask = null
-            working = true
-            scope.launch {
-                try {
+            // On the process's scope; its message counts what was left out, as NotallyX's.
+            // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/AndroidExtensions.kt#toMessage
+            AppGraph.jobs.launch {
+                val message = try {
                     val report = AppGraph.backup.restoreFrom(current.source, password.toCharArray())
-                    toast(context.getString(R.string.restore_done, report.notes, report.files))
+                    listOfNotNull(
+                        resources.getString(
+                            R.string.backup_restored,
+                            resources.getQuantityString(R.plurals.count_notes, report.notes, report.notes),
+                            resources.getQuantityString(R.plurals.count_files, report.files, report.files),
+                        ),
+                        report.alreadyThere.takeIf { it > 0 }
+                            ?.let { resources.getString(R.string.count_already_there, it) },
+                        report.missing.takeIf { it > 0 }
+                            ?.let { resources.getQuantityString(R.plurals.count_missing, it, it) },
+                    ).joinToString(", ")
                 } catch (cancel: CancellationException) {
-                    // Leaving the screen cancels the coroutine, and
                     // CancellationException is an Exception. Caught below it would
                     // be reported as a failure and would break the cancellation.
                     throw cancel
                 } catch (e: Exception) {
                     // A wrong password and a damaged file look the same, on purpose.
                     Diagnostics.log.error("backup", "reading the backup", e)
-                    toast(context.getString(R.string.restore_failed))
-                } finally {
-                    working = false
+                    resources.getString(R.string.restore_failed)
                 }
+                withContext(Dispatchers.Main) { toast(message) }
             }
         }
-    }
+    } }
     return tiles
 }
 

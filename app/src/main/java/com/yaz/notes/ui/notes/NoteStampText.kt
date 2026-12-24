@@ -1,7 +1,6 @@
 package com.yaz.notes.ui.notes
 
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import com.yaz.notes.R
@@ -20,9 +19,8 @@ import java.time.ZoneId
  */
 @Composable
 fun stampText(at: Long, format: NoteTimestamp): String? {
-    // Read through the context rather than LocalConfiguration, which has
-    // been moving around in recent Compose releases.
-    val locale = LocalContext.current.resources.configuration.locales[0]
+    // The locale read from LocalConfiguration (https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/platform/AndroidCompositionLocals.android.kt).
+    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     return when (
         val stamp = NoteTimestamps.format(
             format = format,

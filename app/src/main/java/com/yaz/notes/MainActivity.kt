@@ -23,11 +23,10 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
 import com.yaz.notes.model.ThemeMode
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -74,6 +73,13 @@ import com.yaz.notes.diagnostics.DiagnosticsScreen
 import com.yaz.notes.model.AppSettings
 import com.yaz.notes.model.Folder
 import com.yaz.notes.model.NoteType
+import androidx.compose.runtime.retain.RetainedValuesStoreRegistry
+import androidx.compose.runtime.retain.retain
+import androidx.compose.runtime.retain.retainRetainedValuesStoreRegistry
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalContext
+import com.yaz.notes.ui.KeptPage
+import com.yaz.notes.ui.userWrite
 import com.yaz.notes.ui.LockScreen
 import com.yaz.notes.ui.SettingsScreen
 import com.yaz.notes.ui.notes.NoteEditorScreen
@@ -143,9 +149,13 @@ private sealed interface SettingsState {
 private fun NotesApp() {
     // Each Try again is a new attempt: the key starts the reading over.
     var attempt by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    // Retained, so a screen made again starts from the settings already read and never shows the opening page again.
+    // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/runtime/runtime-retain/src/commonMain/kotlin/androidx/compose/runtime/retain/Retain.kt#retain
+    val read = retain { mutableStateOf<SettingsState>(SettingsState.Loading) }
+    val state by read
     // Opening the database happens here, off the main thread.
-    val state by produceState<SettingsState>(SettingsState.Loading, attempt) {
-        value = SettingsState.Loading
+    LaunchedEffect(attempt) {
+        if (read.value !is SettingsState.Ready) read.value = SettingsState.Loading
         try {
             // Read once, then wiped: a window granted by a departure time
             // is spent the moment it is used, so a process killed while in
@@ -155,7 +165,7 @@ private fun NotesApp() {
             if (restored != null) AppGraph.settings.setLockLeftAt(null)
             AppGraph.settings.settings.collect { settings ->
                 AppGraph.lock.onSettings(settings)
-                value = SettingsState.Ready(settings)
+                read.value = SettingsState.Ready(settings)
             }
         } catch (cancel: CancellationException) {
             // Leaving the screen cancels the coroutine, and
@@ -164,10 +174,14 @@ private fun NotesApp() {
             throw cancel
         } catch (e: Exception) {
             Diagnostics.log.error("settings", "reading settings", e)
-            value = SettingsState.Failed
+            read.value = SettingsState.Failed
         }
     }
     val locked by AppGraph.lock.locked.collectAsState()
+    // What the pages saved and retained, held above the lock: unlocked, the user is back in the note, its text, undo
+    // and cursor with it. While locked nothing of the notes is composed.
+    val places = rememberSaveableStateHolder()
+    val values = retainRetainedValuesStoreRegistry()
 
     // Until the settings are read, their defaults: the system's night, the normal size, glass on.
     val settings = (state as? SettingsState.Ready)?.settings ?: AppSettings()
@@ -184,7 +198,7 @@ private fun NotesApp() {
                     onUnlocked = { AppGraph.lock.unlock() },
                 )
             } else {
-                NotesRoot(current.settings)
+                KeptPage(places, values, ROOT) { NotesRoot(current.settings, values) }
             }
     }
     }
@@ -245,7 +259,8 @@ internal fun NotesSurface(settings: AppSettings, dynamicColor: Boolean = true, c
 private sealed interface Screen {
     data object Notes : Screen
 
-    data class Editor(val noteId: Long, val type: NoteType) : Screen
+    // [session]: one more at each open, so a new note after a new note is another page, blank.
+    data class Editor(val noteId: Long, val type: NoteType, val session: Int) : Screen
 
     data object Settings : Screen
 
@@ -254,7 +269,10 @@ private sealed interface Screen {
 
 // Renamed from AmehrugRoot, same code; naming as in https://github.com/213YaZ786/SMS (MainActivity.kt).
 @Composable
-private fun NotesRoot(settings: AppSettings) {
+private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry) {
+    val pages = rememberSaveableStateHolder()
+    val context = LocalContext.current
+    var editorSession by rememberSaveable { mutableStateOf(0) }
     // Saved as plain strings and numbers, which survive a rotation without a
     // custom saver.
     var screenName by rememberSaveable { mutableStateOf(NOTES) }
@@ -272,6 +290,7 @@ private fun NotesRoot(settings: AppSettings) {
         EDITOR -> Screen.Editor(
             noteId = editorId,
             type = NoteType.entries.firstOrNull { it.name == editorType } ?: NoteType.NOTE,
+            session = editorSession,
         )
         else -> Screen.Notes
     }
@@ -300,10 +319,14 @@ private fun NotesRoot(settings: AppSettings) {
     val body: @Composable () -> Unit = {
         // One spring for every screen change, so opening a note and coming
         // back feel like the same movement played forwards and backwards:
-        // the scale on Material 3 Expressive's default spatial spring, the
-        // fade on its default effects spring (MotionScheme, read from the theme).
-        val spatial = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
-        val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+        // the scale and the size on Material 3 Expressive's default spatial
+        // spring, the fade on its default effects spring (MotionScheme, read
+        // from the theme). The page coming in grows from AnimatedContent's own
+        // 0.92, the page leaving only fades, as AnimatedContent's default exit.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedContent.kt#AnimatedContent
+        val motion = MaterialTheme.motionScheme
+        val spatial = motion.defaultSpatialSpec<Float>()
+        val effects = motion.defaultEffectsSpec<Float>()
         AnimatedContent(
             targetState = screen,
             transitionSpec = {
@@ -311,15 +334,29 @@ private fun NotesRoot(settings: AppSettings) {
                     animationSpec = spatial,
                     initialScale = 0.92f,
                 ) + fadeIn(effects)
-                val exit = scaleOut(
-                    animationSpec = spatial,
-                    targetScale = 0.96f,
-                ) + fadeOut(effects)
-                enter togetherWith exit
+                val exit = fadeOut(effects)
+                (enter togetherWith exit)
+                    .using(SizeTransform { _, _ -> motion.defaultSpatialSpec() })
             },
             label = "screen",
         ) { current ->
-            when (current) {
+            val key = when (current) {
+                Screen.Notes -> NOTES
+                is Screen.Editor -> "$EDITOR-${current.session}"
+                Screen.Settings -> SETTINGS
+                Screen.Diagnostics -> DIAGNOSTICS
+            }
+            // Kept while the page can still be returned to: the wall always, Settings under its log, a note while it
+            // is the one open.
+            val kept = {
+                when (current) {
+                    Screen.Notes -> true
+                    is Screen.Editor -> screenName == EDITOR && editorSession == current.session
+                    Screen.Settings -> screenName == SETTINGS || screenName == DIAGNOSTICS
+                    Screen.Diagnostics -> screenName == DIAGNOSTICS
+                }
+            }
+            KeptPage(pages, values, key, kept) { when (current) {
                 Screen.Notes -> NotesListScreen(
                     folder = folder,
                     label = labelFilter.ifEmpty { null },
@@ -333,7 +370,7 @@ private fun NotesRoot(settings: AppSettings) {
                     dockOrder = settings.dockOrder,
                     timestamp = settings.noteTimestamp,
                     onDockReorder = { order ->
-                        AppGraph.appScope.launch { AppGraph.settings.setDockOrder(order) }
+                        AppGraph.appScope.userWrite(context) { AppGraph.settings.setDockOrder(order) }
                     },
                     onHome = {
                         folderName = Folder.NOTES.name
@@ -345,11 +382,13 @@ private fun NotesRoot(settings: AppSettings) {
                     onOpen = { id ->
                         editorId = id
                         editorType = NoteType.NOTE.name
+                        editorSession++
                         screenName = EDITOR
                     },
                     onCreate = { type ->
                         editorId = 0L
                         editorType = type.name
+                        editorSession++
                         screenName = EDITOR
                     },
                 )
@@ -365,7 +404,7 @@ private fun NotesRoot(settings: AppSettings) {
                     onDiagnostics = { screenName = DIAGNOSTICS },
                 )
                 Screen.Diagnostics -> DiagnosticsScreen()
-            }
+            } }
         }
     }
 
@@ -375,6 +414,7 @@ private fun NotesRoot(settings: AppSettings) {
     body()
 }
 
+private const val ROOT = "root"
 private const val NOTES = "notes"
 private const val EDITOR = "editor"
 private const val SETTINGS = "settings"

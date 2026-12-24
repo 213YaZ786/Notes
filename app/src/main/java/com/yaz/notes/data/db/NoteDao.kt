@@ -12,6 +12,20 @@ import kotlinx.coroutines.flow.Flow
 // thread, and the builder never allows main thread queries.
 // Folder names are passed as strings, the way the entity stores them.
 
+/**
+ * A note of a backup with its rows, for [NoteDao.importBackup]: the source's BaseNote holds them in one entity, ours
+ * are tables of their own.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/model/BaseNote.kt#L14-L35
+ */
+data class NoteRows(
+    val note: NoteEntity,
+    val spans: List<SpanEntity>,
+    val items: List<ListItemEntity>,
+    val labels: List<String>,
+    val reminders: List<ReminderEntity>,
+    val files: List<AttachmentEntity>,
+)
+
 @Dao
 abstract class NoteDao {
 
@@ -28,14 +42,39 @@ abstract class NoteDao {
     )
     abstract fun observeLabel(label: String): Flow<List<NoteWithChildren>>
 
+    /**
+     * The search stays in the place shown: a label's page searches that label outside the trash, any other page the
+     * [folders] it gives. A result from elsewhere would be acted on as if it were there, "Empty the trash" included.
+     * Full text over notes_fts where the source matches with LIKE.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/dao/BaseNoteDao.kt#getByKeyword
+     */
+    fun getByKeyword(keyword: String, folders: List<String>, label: String?): Flow<List<NoteWithChildren>> {
+        val result =
+            when (label) {
+                null -> getByKeywordImpl(keyword, folders)
+                else -> getByKeywordImpl(keyword, label)
+            }
+        return result
+    }
+
     @Transaction
     @Query(
         "SELECT notes.* FROM notes " +
             "JOIN notes_fts ON notes.id = notes_fts.rowid " +
-            "WHERE notes_fts MATCH :match AND notes.folder != 'DELETED' " +
+            "JOIN note_labels ON notes.id = note_labels.noteId " +
+            "WHERE notes_fts MATCH :keyword AND note_labels.labelName = :label AND notes.folder != 'DELETED' " +
             "ORDER BY notes.pinned DESC, notes.modifiedAt DESC",
     )
-    abstract fun search(match: String): Flow<List<NoteWithChildren>>
+    abstract fun getByKeywordImpl(keyword: String, label: String): Flow<List<NoteWithChildren>>
+
+    @Transaction
+    @Query(
+        "SELECT notes.* FROM notes " +
+            "JOIN notes_fts ON notes.id = notes_fts.rowid " +
+            "WHERE notes_fts MATCH :keyword AND notes.folder IN (:folders) " +
+            "ORDER BY notes.pinned DESC, notes.modifiedAt DESC",
+    )
+    abstract fun getByKeywordImpl(keyword: String, folders: List<String>): Flow<List<NoteWithChildren>>
 
     @Transaction
     @Query("SELECT * FROM notes WHERE id = :id")
@@ -137,10 +176,15 @@ abstract class NoteDao {
     @Query("SELECT id FROM notes WHERE folder = 'DELETED' AND deletedAt IS NOT NULL AND deletedAt < :cutoff")
     abstract suspend fun expiredTrash(cutoff: Long): List<Long>
 
-    @Query("SELECT fileName FROM attachments WHERE noteId IN (:ids)")
+    // Only the trash is ever deleted for good: the id of a living note, however it got into the list, deletes
+    // nothing and gives no file.
+    @Query(
+        "SELECT fileName FROM attachments WHERE noteId IN " +
+            "(SELECT id FROM notes WHERE id IN (:ids) AND folder = 'DELETED')",
+    )
     abstract suspend fun attachmentFiles(ids: List<Long>): List<String>
 
-    @Query("DELETE FROM notes WHERE id IN (:ids)")
+    @Query("DELETE FROM notes WHERE id IN (:ids) AND folder = 'DELETED'")
     abstract suspend fun deleteNotes(ids: List<Long>)
 
     /** Deletes the notes and returns the attachment files the caller must remove. */
@@ -150,6 +194,37 @@ abstract class NoteDao {
         val files = attachmentFiles(ids)
         deleteNotes(ids)
         return files
+    }
+
+    @Query("SELECT id FROM notes WHERE folder = 'DELETED'")
+    abstract suspend fun trash(): List<Long>
+
+    /** The trash's ids read and deleted in one transaction, never a list a screen was showing. */
+    @Transaction
+    open suspend fun emptyTrash(): List<String> = deleteForever(trash())
+
+    // A backup or an import
+
+    /** The notes a new one could double: the same title, outside the trash, or in it when the new one is too. */
+    @Transaction
+    @Query("SELECT * FROM notes WHERE title = :title AND (folder != 'DELETED' OR :deleted)")
+    abstract suspend fun getByTitle(title: String, deleted: Boolean): List<NoteWithChildren>
+
+    /**
+     * Every note of a backup with its files and the labels, all or nothing. The duplicates are left out before this
+     * call, so that two equal notes of one backup both come.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/dao/CommonDao.kt#importBackup
+     */
+    @Transaction
+    open suspend fun importBackup(baseNotes: List<NoteRows>, labels: List<LabelEntity>): Int {
+        var insertedCount = 0
+        baseNotes.forEach { note ->
+            val newId = saveFull(note.note.copy(id = 0), note.spans, note.items, note.labels, note.reminders)
+            note.files.forEach { insertAttachment(it.copy(noteId = newId)) }
+            insertedCount++
+        }
+        insertLabels(labels)
+        return insertedCount
     }
 
     // Attachments, one at a time

@@ -171,7 +171,7 @@ class RestoreRoundTripTest {
     }
 
     @Test
-    fun `a second restore on top adds every note again under new ids`() {
+    fun `a second restore on top adds nothing`() {
         val vault = NoteRepository(database, clock = { NOW })
         val target = NoteRepository(restored, clock = { NOW })
         val store = AttachmentStore(application)
@@ -185,31 +185,16 @@ class RestoreRoundTripTest {
         val second = testImport(backup.uri, target, store)
         val both = runBlocking { target.allNotes() }
 
-        val firstIds = first.map { it.id }
-        val newIds = both.map { it.id } - firstIds.toSet()
         println(
-            "second restore: report ${second.notes} notes; ${first.size} then ${both.size} notes; " +
-                "ids ${firstIds.minOrNull()}..${firstIds.maxOrNull()} then ${newIds.minOrNull()}..${newIds.maxOrNull()}; " +
-                "pinned on the wall ${pinnedOnWall(target, Folder.NOTES).size}; labels ${labels.size} then " +
-                "${runBlocking { target.allLabels() }.size}",
+            "second restore: report ${second.notes} notes, ${second.alreadyThere} already there; " +
+                "${first.size} then ${both.size} notes",
         )
-        // Nothing replaced, nothing erased (BackupManager.restoreFrom): every note a second time, a new id each.
-        assertEquals(written.size, second.notes)
-        assertEquals(2 * written.size, both.size)
-        assertEquals(firstIds, both.take(first.size).map { it.id })
-        assertEquals(written.size, newIds.size)
-        assertTrue(newIds.all { it > firstIds.max() })
-        assertTrue(differences(written, both.drop(first.size), store).isEmpty())
-        // The labels are names, kept once.
+        // Nothing replaced, nothing erased (BackupManager.restoreFrom), and nothing doubled.
+        assertEquals(0, second.notes)
+        assertEquals(written.size, second.alreadyThere)
+        assertEquals(first, both)
+        assertTrue(differences(written, both, store).isEmpty())
         assertEquals(labels, runBlocking { target.allLabels() })
-        // Each restored file is its own copy.
-        val files = both.flatMap { n -> n.attachments.map { it.fileName } }
-        assertEquals(2 * written.sumOf { it.attachments.size }, files.size)
-        assertEquals(files.size, files.toSet().size)
-        // The wall shows each pinned note twice.
-        val wall = pinnedOnWall(target, Folder.NOTES).groupingBy { it.shown() }.eachCount()
-        val once = pinnedOnWall(vault, Folder.NOTES).groupingBy { it.shown() }.eachCount()
-        assertEquals(once.mapValues { it.value * 2 }, wall)
     }
 
     // The backup, sealed, and where the content resolver finds it.

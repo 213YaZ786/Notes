@@ -8,19 +8,21 @@ import com.yaz.notes.data.NoteRepository
 import com.yaz.notes.diagnostics.Diagnostics
 import com.yaz.notes.model.NotallyImport
 import com.yaz.notes.model.NotallyRow
+import com.yaz.notes.model.Note
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-data class ImportReport(val notes: Int, val files: Int, val missingFiles: Int, val millis: Long)
+data class ImportReport(val notes: Int, val files: Int, val missingFiles: Int, val alreadyThere: Int, val millis: Long)
 
 /**
  * Reads a backup made by Notally: a zip holding its plain SQLite database and
  * the folders `Images` and `Audios`.
  *
- * Notes are added, never merged and never replacing anything, so importing
- * twice gives two copies rather than a surprise. Media are re-encrypted into
+ * Notes are added, never merged and never replacing anything; a note already
+ * there is left out, so importing twice adds nothing. Media are re-encrypted into
  * this app's own store under new random names, and the clear copies pulled
  * out of the zip are deleted whatever happens.
  */
@@ -79,10 +81,12 @@ class NotallyImporter(
         return database
     }
 
+    // The source's steps: read the notes, write their files into the app's store, then import everything into the
+    // database in one call. Here a failure takes back the files written: all or nothing.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/backup/ImportExtensions.kt#importZip
     private suspend fun read(database: File, media: File): ImportReport {
-        var imported = 0
-        var files = 0
-        var missing = 0
+        val labels = ArrayList<String>()
+        val baseNotes = ArrayList<Note>()
         // Read only: this file is never written back to.
         val sqlite = SQLiteDatabase.openDatabase(
             database.path,
@@ -93,7 +97,7 @@ class NotallyImporter(
             source.rawQuery("SELECT value FROM Label", null).use { cursor ->
                 while (cursor.moveToNext()) {
                     val label = cursor.getString(0)
-                    if (label != null) notes.addLabel(label)
+                    if (label != null) labels.add(label)
                 }
             }
             source.rawQuery("SELECT * FROM BaseNote", null).use { cursor ->
@@ -126,31 +130,51 @@ class NotallyImporter(
                         audios = text("audios", "[]"),
                         reminder = text("reminder").ifBlank { null },
                     )
-                    val note = NotallyImport.toNote(row, now)
-                    val id = notes.importNote(note.copy(attachments = emptyList()))
-                    if (id <= 0) continue
-                    imported += 1
-                    note.attachments.forEachIndexed { position, attachment ->
-                        val file = File(media, attachment.fileName)
-                        if (!file.isFile) {
-                            missing += 1
-                            return@forEachIndexed
-                        }
-                        val stored = file.inputStream().use { attachments.write(it) }
-                        notes.addAttachment(
-                            noteId = id,
-                            attachment = attachment.copy(
-                                fileName = stored,
-                                sizeBytes = file.length(),
-                            ),
-                            position = position,
-                        )
-                        files += 1
-                    }
+                    baseNotes.add(NotallyImport.toNote(row, now))
                 }
             }
         }
-        return ImportReport(notes = imported, files = files, missingFiles = missing, millis = 0)
+
+        // The source's importFiles then importBackup, what is already there decided before anything is written, on
+        // the files each note can bring.
+        // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/backup/ImportExtensions.kt#importZip
+        var missing = 0
+        var alreadyThere = 0
+        val fresh = baseNotes.mapNotNull { baseNote ->
+            val present = baseNote.attachments.filter { File(media, it.fileName).isFile }
+            if (notes.findDuplicateId(baseNote.copy(attachments = present)) != null) {
+                alreadyThere += 1
+                null
+            } else {
+                missing += baseNote.attachments.size - present.size
+                baseNote.copy(attachments = present)
+            }
+        }
+        val importFiles = ArrayList<String>()
+        try {
+            val restored = fresh.map { baseNote ->
+                baseNote.copy(
+                    attachments = baseNote.attachments.map { file ->
+                        val source = File(media, file.fileName)
+                        val localName = source.inputStream().use { attachments.write(it) }
+                        importFiles.add(localName)
+                        file.copy(fileName = localName, sizeBytes = source.length())
+                    },
+                )
+            }
+            // Committed means kept: nothing may cancel between the rows and the return.
+            val total = withContext(NonCancellable) { notes.importBackup(restored, labels) }
+            return ImportReport(
+                notes = total,
+                files = importFiles.size,
+                missingFiles = missing,
+                alreadyThere = alreadyThere,
+                millis = 0,
+            )
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { importFiles.forEach { attachments.delete(it) } }
+            throw e
+        }
     }
 
     private companion object {

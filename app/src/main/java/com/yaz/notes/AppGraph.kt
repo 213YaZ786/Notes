@@ -6,6 +6,7 @@ import android.os.SystemClock
 import com.yaz.notes.backup.BackupManager
 import com.yaz.notes.backup.CacheSweep
 import com.yaz.notes.backup.NotallyImporter
+import com.yaz.notes.core.StoreDoor
 import com.yaz.notes.crypto.AttachmentStore
 import com.yaz.notes.crypto.KeyVault
 import com.yaz.notes.data.NoteRepository
@@ -14,10 +15,38 @@ import com.yaz.notes.data.db.NotesDatabase
 import com.yaz.notes.diagnostics.Diagnostics
 import com.yaz.notes.security.AppLock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+
+/**
+ * An operation that lives longer than the screen: run on [externalScope], not on the caller's, so leaving Settings
+ * or turning the screen neither stops it nor frees its tiles. [isWorking] is read by the tiles and by Store's door.
+ * https://developer.android.com/topic/architecture/data-layer#make_an_operation_live_longer_than_the_screen
+ */
+class LongJob(private val externalScope: CoroutineScope, private val ended: () -> Unit) {
+    private val working = MutableStateFlow(false)
+    val isWorking: StateFlow<Boolean> = working.asStateFlow()
+
+    /** Starts [operation] unless one already runs: then nothing is started and the result is false. */
+    fun launch(operation: suspend () -> Unit): Boolean {
+        if (!working.compareAndSet(false, true)) return false
+        externalScope.launch {
+            try {
+                operation()
+            } finally {
+                working.value = false
+                ended()
+            }
+        }
+        return true
+    }
+}
 
 /**
  * Hand made dependency graph. Small enough that a DI library would add more
@@ -27,8 +56,18 @@ object AppGraph {
 
     private lateinit var app: Application
 
-    /** Lives as long as the process. Work that must outlive a screen goes here. */
-    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /**
+     * Lives as long as the process. Work that must outlive a screen goes here. What a job lets through is logged and
+     * closes nothing.
+     * https://kotlinlang.org/docs/exception-handling.html#coroutineexceptionhandler
+     */
+    val appScope: CoroutineScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Default +
+            CoroutineExceptionHandler { _, exception -> Diagnostics.log.error("app", "background work", exception) },
+    )
+
+    /** The backup, restore and import, one at a time; Store is told at the end when the app is out of sight. */
+    val jobs = LongJob(appScope) { StoreDoor.leave(app) }
 
     val database: NotesDatabase by lazy { NotesDatabase.build(app) }
 
@@ -53,14 +92,22 @@ object AppGraph {
     @Volatile
     private var pendingWrite: (suspend () -> Unit)? = null
 
-    /** Called by the editor when it opens, with null when it closes. */
-    fun onPendingWrite(block: (suspend () -> Unit)?) {
+    private var pendingOwner: Any? = null
+
+    /**
+     * Called by the editor when it opens, with null when it closes. Only the [owner] that set the pending write takes
+     * it away: the editor fading out leaves the new one's alone.
+     */
+    fun onPendingWrite(owner: Any, block: (suspend () -> Unit)?) {
+        if (block == null && pendingOwner !== owner) return
+        pendingOwner = owner
         pendingWrite = block
     }
 
     /**
      * Runs that work on the process scope. Called from onStop, which is the
      * last moment the system guarantees before it is free to kill the app.
+     * A failure there reaches appScope's exception handler, which logs it.
      */
     fun flushPendingWrite() {
         val block = pendingWrite ?: return
@@ -106,7 +153,7 @@ object AppGraph {
                     log.info("database", "trash purged: ${purge.notes} notes")
                 }
                 attachments.clearCache()
-                val orphans = attachments.deleteOrphans(notes.allAttachmentFiles())
+                val orphans = attachments.deleteOrphans(notes.allAttachmentFiles(), before = processStart)
                 if (orphans > 0) log.info("media", "$orphans orphan files removed")
             } catch (cancel: CancellationException) {
                 // Leaving the screen cancels the coroutine, and
