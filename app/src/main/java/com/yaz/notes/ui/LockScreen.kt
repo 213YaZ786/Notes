@@ -72,27 +72,18 @@ fun LockScreen(method: LockMethod, onUnlocked: () -> Unit) {
                 style = MaterialTheme.typography.displaySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+            // A failed or cancelled unlock says so in the same line, in one line of the app's own words, never the
+            // system's error text, which names sensors and error codes. The button does not move.
             Text(
-                text = stringResource(R.string.lock_locked),
+                text = stringResource(if (message == null) R.string.lock_locked else R.string.lock_failed),
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (message == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
             )
             // The page's one action: the kit's BoldButton, filled.
             BoldButton(onClick = { ask() }, filled = true, modifier = Modifier.padding(top = 24.dp)) {
                 Text(stringResource(R.string.lock_unlock))
-            }
-            // A failed or cancelled unlock says so in one line of the app's own words, never the system's error
-            // text, which names sensors and error codes.
-            if (message != null) {
-                Text(
-                    text = stringResource(R.string.lock_failed),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 16.dp),
-                )
             }
         }
     }

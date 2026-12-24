@@ -3,6 +3,11 @@ package com.yaz.notes.screenshot
 import android.os.Looper
 import android.view.View
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import com.yaz.notes.ui.component.LocalLeftHanded
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -91,6 +96,9 @@ class WallScreenshotTest : ScreenshotBase() {
         colours: Boolean = false,
         open: Boolean = false,
         arabic: Boolean = false,
+        leftHanded: Boolean = false,
+        select: Boolean = false,
+        more: Boolean = false,
     ) {
         val context = compose.activity.applicationContext
         val shelf = when {
@@ -98,8 +106,16 @@ class WallScreenshotTest : ScreenshotBase() {
             full -> Shelf.full(context)
             else -> Shelf.empty(context)
         }
-        val interact = if (open) opensEmpty(ready) else shows(ready)
-        val body: @Composable () -> Unit = {
+        val selects = {
+            shows(ready)()
+            compose.onNodeWithText(ready).performTouchInput { longClick() }
+            compose.waitForIdle()
+            compose.onNodeWithText("Select").performClick()
+            compose.waitForIdle()
+            if (more) compose.onNodeWithContentDescription("More").performClick()
+        }
+        val interact = if (open) opensEmpty(ready) else if (select) selects else shows(ready)
+        val page: @Composable () -> Unit = {
             NotesListScreen(
                 folder = folder,
                 label = label,
@@ -120,8 +136,11 @@ class WallScreenshotTest : ScreenshotBase() {
                 repository = shelf.notes,
             )
         }
+        val body: @Composable () -> Unit = {
+            CompositionLocalProvider(LocalLeftHanded provides leftHanded) { page() }
+        }
         try {
-            captureAll(name, interact = interact, body = body)
+            captureAll(name, interact = interact, window = more, body = body)
             if (arabic) captureArabic(name, interact = interact, body = body)
         } finally {
             shelf.close()
@@ -130,6 +149,20 @@ class WallScreenshotTest : ScreenshotBase() {
 
     @Test
     fun notes() = wall("wall_notes", "Passport renewal")
+
+    // The wall left-handed: the top row and the dock from the other end. As notes() above, from Frontr's
+    // PostCardScreenshotTest https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun leftHanded() = wall("wall_left_handed", "Passport renewal", leftHanded = true)
+
+    // The selection bar, then its More open (the menu's own window): a note held, "Select", then More. As notes()
+    // above, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun selection() = wall("wall_selection", "Passport renewal", select = true)
+
+    @Test
+    fun selectionMore() = wall("wall_selection_more", "Passport renewal", select = true, more = true)
 
     @Test
     fun notesList() = wall("wall_notes_list", "Passport renewal", columns = 1)

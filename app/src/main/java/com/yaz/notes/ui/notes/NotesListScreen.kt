@@ -17,10 +17,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -35,7 +33,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yaz.notes.ui.component.BoldIconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -72,6 +70,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import com.yaz.notes.AppGraph
 import com.yaz.notes.R
@@ -84,6 +83,14 @@ import com.yaz.notes.ui.topBarInsets
 import androidx.compose.runtime.retain.retain
 import androidx.compose.ui.platform.LocalContext
 import com.yaz.notes.ui.userWrite
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import com.yaz.notes.ui.component.LocalLeftHanded
+import androidx.compose.ui.platform.LocalDensity
+import com.yaz.notes.ui.component.PageGutter
+import com.yaz.notes.ui.component.softTopEdge
 
 /**
  * The wall of notes: a staggered grid of cards, pinned ones first, a search
@@ -187,6 +194,8 @@ fun NotesListScreen(
     val pinned = notes.filter { it.pinned }
     val others = notes.filterNot { it.pinned }
     val gridState = rememberLazyStaggeredGridState()
+    var lastCount by remember { mutableStateOf(0) }
+    if (selected.isNotEmpty()) lastCount = selected.size
 
     // The width decides how many columns fit. The toggle in the bar stays
     // meaningful everywhere: it picks the density, the screen picks the
@@ -214,11 +223,67 @@ fun NotesListScreen(
                     query = query,
                     onQueryChange = onQueryChange,
                     folder = folder,
-                    actions = {
-                        FolderActions(folder, labels, label.orEmpty(), onFolder, onLabel, onSettings)
+                    actions = { search ->
+                        FolderActions(search, folder, labels, label.orEmpty(), onFolder, onLabel, onSettings)
                     },
                     focusRequester = searchFocus,
                 )
+            },
+            // What floats over the wall's foot, in the Scaffold's bottom bar: it measures it and hands the wall that
+            // room, so the last card clears it at any height.
+            bottomBar = {
+                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // Not while a query is typed: the screen then shows a part of the trash, the button would take all.
+                    if (selected.isEmpty() && folder == Folder.DELETED && label == null && query.isBlank() && notes.isNotEmpty()) {
+                        // The kit's BoldButton, filled for the place's one main action.
+                        BoldButton(
+                            onClick = { asking = Ask.EMPTY },
+                            filled = true,
+                            modifier = Modifier
+                                .padding(horizontal = PageGutter),
+                        ) {
+                            Text(stringResource(R.string.action_empty_trash))
+                        }
+                    }
+                    Crossfade(selected.isNotEmpty(), animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { selecting ->
+                        if (selecting) {
+                            SelectionBar(
+                                count = lastCount,
+                                folder = folder,
+                                onClose = { clear() },
+                                onPin = {
+                                    val pin = chosen.any { !it.pinned }
+                                    act { repository.setPinned(ids, pin) }
+                                },
+                                onColor = { asking = Ask.COLOR },
+                                onLabels = { asking = Ask.LABELS },
+                                onArchive = { act { repository.archive(ids) } },
+                                onTrash = { act { repository.moveToTrash(ids) } },
+                                onRestore = { act { repository.restore(ids) } },
+                                onDeleteForever = { asking = Ask.DELETE },
+                                onExport = { exporting = true },
+                            )
+                        } else {
+                            NoteDock(
+                                // Settings and the search have their round panes at the top (the user, 2026-10-17).
+                                order = dockOrder.filter { it != DockItem.SETTINGS && it != DockItem.SEARCH },
+                                columns = columns,
+                                selected = DockItem.HOME.takeIf { folder == Folder.NOTES && label == null },
+                                onAction = { item ->
+                                    when (item) {
+                                        DockItem.HOME -> onHome()
+                                        DockItem.SEARCH -> searchFocus.requestFocus()
+                                        DockItem.LAYOUT -> onColumnsChange(if (columns == 2) 1 else 2)
+                                        DockItem.LIST -> onCreate(NoteType.LIST)
+                                        DockItem.NOTE -> onCreate(NoteType.NOTE)
+                                        DockItem.SETTINGS -> onSettings()
+                                    }
+                                },
+                                onReorder = onDockReorder,
+                            )
+                        }
+                    }
+                }
             },
         ) { insets ->
             Box(modifier = Modifier.fillMaxSize()) {
@@ -251,6 +316,8 @@ fun NotesListScreen(
                         state = gridState,
                         userScrollEnabled = !sweeping,
                         modifier = Modifier
+                            // The wall fades under the top row, as the other apps' pages (the kit's softTopEdge).
+                            .softTopEdge({ insets.calculateTopPadding() }, { if (gridState.canScrollBackward) 1f else 0f })
                             .fillMaxSize()
                             // Right before the gesture reader, with no layout
                             // modifier between them, so both speak of the
@@ -314,40 +381,32 @@ fun NotesListScreen(
                                 )
                             },
                         contentPadding = PaddingValues(
-                            start = 12.dp,
-                            end = 12.dp,
+                            start = PageGutter,
+                            end = PageGutter,
                             top = insets.calculateTopPadding() + 4.dp,
-                            bottom = insets.calculateBottomPadding() + 120.dp,
+                            // What floats at the bottom, as the Scaffold measures its bottom bar.
+                            bottom = insets.calculateBottomPadding(),
                         ),
                         verticalItemSpacing = 10.dp,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        if (pinned.isNotEmpty() && query.isBlank()) {
-                            item(span = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine) {
-                                SectionLabel(stringResource(R.string.section_pinned))
-                            }
-                            items(pinned, key = { "pinned-${it.id}" }) { note ->
-                                DisposableEffect(note.id) {
-                                    onDispose { cards.forget(note.id) }
-                                }
-                                NoteCard(
-                                    note = note,
-                                    timestamp = timestamp,
-                                    selected = note.id in selected,
-                                    modifier = Modifier
-                                        .animateItem(motion.defaultEffectsSpec(), motion.defaultSpatialSpec(), motion.defaultEffectsSpec())
-                                        .onGloballyPositioned { cards.put(note.id, it) }
-                                        // Hidden in place while HoldMenu lifts its copy (HoldMenu.kt's caller).
-                                        .graphicsLayer { alpha = if (held?.first?.id == note.id) 0f else 1f },
-                                )
-                            }
-                            if (others.isNotEmpty()) {
-                                item(span = androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan.FullLine) {
-                                    SectionLabel(stringResource(R.string.section_others))
-                                }
+                        // A label chosen: its name over its notes, "Pinned" and "Others" under it; a search shows none.
+                        // NotallyX's label page takes the label's name as its title.
+                        if (label != null && query.isBlank()) {
+                            item(key = "chosen label", span = StaggeredGridItemSpan.FullLine) {
+                                SectionLabel(label, TextDirection.Content, Modifier.fillMaxWidth())
                             }
                         }
-                        items(if (query.isBlank()) others else notes, key = { it.id }) { note ->
+                        items(
+                            if (query.isBlank()) createItemsFromNotes(pinned + others) else notes,
+                            key = { if (it is Header) "header ${it.label}" else (it as Note).id },
+                            span = { if (it is Header) StaggeredGridItemSpan.FullLine else StaggeredGridItemSpan.SingleLane },
+                        ) { item ->
+                            if (item is Header) {
+                                SectionLabel(stringResource(item.label))
+                                return@items
+                            }
+                            val note = item as Note
                             DisposableEffect(note.id) {
                                 onDispose { cards.forget(note.id) }
                             }
@@ -358,75 +417,12 @@ fun NotesListScreen(
                                 modifier = Modifier
                                     .animateItem(motion.defaultEffectsSpec(), motion.defaultSpatialSpec(), motion.defaultEffectsSpec())
                                     .onGloballyPositioned { cards.put(note.id, it) }
+                                    // Hidden in place while HoldMenu lifts its copy (HoldMenu.kt's caller).
                                     .graphicsLayer { alpha = if (held?.first?.id == note.id) 0f else 1f },
                             )
                         }
                     }
                 }
-                }
-
-                // The dock floats over the wall, so the grid keeps its
-                // full height and cards pass under the pill. While notes are
-                // selected the same spot carries the actions instead, which
-                // keeps every button under the thumb that just held a card.
-                if (selected.isNotEmpty()) {
-                    SelectionBar(
-                        count = selected.size,
-                        folder = folder,
-                        onClose = { clear() },
-                        onPin = {
-                            val pin = chosen.any { !it.pinned }
-                            act { repository.setPinned(ids, pin) }
-                        },
-                        onColor = { asking = Ask.COLOR },
-                        onLabels = { asking = Ask.LABELS },
-                        onArchive = { act { repository.archive(ids) } },
-                        onTrash = { act { repository.moveToTrash(ids) } },
-                        onRestore = { act { repository.restore(ids) } },
-                        onDeleteForever = { asking = Ask.DELETE },
-                        onExport = { exporting = true },
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                } else {
-                    // Not while a query is typed: the screen then shows a part of the trash, the button would take all.
-                    if (folder == Folder.DELETED && label == null && query.isBlank() && notes.isNotEmpty()) {
-                        // On the right, clear of the dock, so emptying the
-                        // bin is never a neighbour of a button pressed by
-                        // habit.
-                        // The kit's BoldButton, filled for the place's one main action.
-                        BoldButton(
-                            onClick = { asking = Ask.EMPTY },
-                            filled = true,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .windowInsetsPadding(
-                                    WindowInsets.safeDrawing.only(
-                                        WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom,
-                                    ),
-                                )
-                                .padding(end = 16.dp, bottom = 88.dp),
-                        ) {
-                            Text(stringResource(R.string.action_empty_trash))
-                        }
-                    }
-                    NoteDock(
-                        // Settings and the search have their round panes at the top (the user, 2026-10-17).
-                        order = dockOrder.filter { it != DockItem.SETTINGS && it != DockItem.SEARCH },
-                        columns = columns,
-                        selected = DockItem.HOME,
-                        onAction = { item ->
-                            when (item) {
-                                DockItem.HOME -> onHome()
-                                DockItem.SEARCH -> searchFocus.requestFocus()
-                                DockItem.LAYOUT -> onColumnsChange(if (columns == 2) 1 else 2)
-                                DockItem.LIST -> onCreate(NoteType.LIST)
-                                DockItem.NOTE -> onCreate(NoteType.NOTE)
-                                DockItem.SETTINGS -> onSettings()
-                            }
-                        },
-                        onReorder = onDockReorder,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
                 }
             }
         }
@@ -450,14 +446,10 @@ fun NotesListScreen(
     }
 
     // A note held still opens the kit's menu (ui/component/HoldMenu.kt), no longer a port of this screen's own:
-    // its actions as HoldMenu's groups, the selection bar's own for the place on screen, in the
-    // bar's order (Select first), the dangerous one last in red. Each runs the bar's handler of this screen
-    // (onPin, onArchive, onTrash, onRestore, onDeleteForever, onColor, onLabels, onExport) on that note alone; Colour,
-    // Labels, Export and Delete for good open the bar's own dialogs, aimed at it.
-    // https://github.com/213YaZ786/Notes/blob/main/app/src/main/java/com/yaz/notes/ui/notes/SelectionBar.kt#SelectionBar
-    // and HoldMenu's caller
+    // its actions as HoldMenu's groups, the selection's own for the place on screen, Select first, the dangerous
+    // one last in red. Each does on that note alone what the selection bar does; Colour, Labels, Export and Delete
+    // for good open the same dialogs, aimed at it. As HoldMenu's caller
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/HoldMenu.kt#L84-L88
-    // not ported: SelectionBar's BarAction and its Clear the selection (the menu closes by a tap outside or Back)
     // As FolderZone composes HoldMenu while its menuOpen flag is set, from the item it holds, HoldMenu is composed from
     // the held copy, never looked up in the list: an action that takes the note out of the list (Archive, Move to
     // trash) cannot take the menu away before its close calls onDismiss.
@@ -542,6 +534,7 @@ fun NotesListScreen(
     Dialogs(
         asking = asking,
         labelsOfSelection = targetNotes.flatMap { it.labels }.toSet(),
+        colorOfSelection = targetNotes.map { it.color }.distinct().singleOrNull(),
         allLabels = allLabels,
         onClose = {
             asking = Ask.NONE
@@ -574,6 +567,34 @@ fun NotesListScreen(
 
 private enum class Ask { NONE, COLOR, LABELS, DELETE, EMPTY }
 
+/** A part of the wall, its title over it. https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/model/Header.kt#Header */
+private class Header(val label: Int)
+
+/**
+ * The wall as one list, its titles among the notes (given pinned first), so a note keeps its key when it is pinned.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/UiExtensions.kt#createItemsFromNotes
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * not ported: firstArchivedNote, archived (platform: the archive is its own page)
+ */
+private fun createItemsFromNotes(list: List<Note>): List<Any> {
+    val pinned = Header(R.string.section_pinned)
+    val others = Header(R.string.section_others)
+    if (list.isEmpty()) {
+        return list
+    } else {
+        val firstPinnedNote = list.indexOfFirst { baseNote -> baseNote.pinned }
+        val firstUnpinnedNote = list.indexOfFirst { baseNote -> !baseNote.pinned }
+        val mutableList: MutableList<Any> = list.toMutableList()
+        if (firstPinnedNote != -1) {
+            mutableList.add(firstPinnedNote, pinned)
+            if (firstUnpinnedNote != -1) {
+                mutableList.add(firstUnpinnedNote + 1, others)
+            }
+        }
+        return mutableList
+    }
+}
+
 private fun toggle(selected: Set<Long>, id: Long): Set<Long> =
     if (id in selected) selected - id else selected + id
 
@@ -592,9 +613,12 @@ private fun NotesSearchBar(
     onQueryChange: (String) -> Unit,
     folder: Folder,
     focusRequester: FocusRequester,
-    actions: @Composable () -> Unit,
+    actions: @Composable (@Composable () -> Unit) -> Unit,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    // One height for the panes' row and the open field: Material's TextField, a line of text and 16 dp above and
+    // below, 56 dp at least.
+    val barHeight = with(LocalDensity.current) { maxOf(56.dp, MaterialTheme.typography.bodyLarge.lineHeight.toDp() + 32.dp) }
     // The search behind one magnifier that opens into the field, as the SMS app's list
     // (its ConversationsScreen) after Material 3's search from an app bar icon
     // (https://m3.material.io/components/search/guidelines); the dock has no search of
@@ -607,12 +631,12 @@ private fun NotesSearchBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(topBarInsets)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                .padding(horizontal = PageGutter, vertical = 8.dp)
+                .heightIn(min = barHeight),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            RoundPane(R.drawable.ic_search, R.string.action_search, false) { open = true }
-            actions()
+            actions { RoundPane(R.drawable.ic_search, R.string.action_search, false) { open = true } }
         }
         return
     }
@@ -624,7 +648,8 @@ private fun NotesSearchBar(
         modifier = Modifier
             .fillMaxWidth()
             .windowInsetsPadding(topBarInsets)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = PageGutter, vertical = 8.dp)
+            .heightIn(min = barHeight),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -637,7 +662,7 @@ private fun NotesSearchBar(
             },
             trailingIcon = {
                 // Close folds the field back into its magnifier, the words cleared.
-                IconButton(onClick = {
+                BoldIconButton(onClick = {
                     onQueryChange("")
                     open = false
                     keyboard?.hide()
@@ -686,8 +711,9 @@ private fun GlassSearchField(
             singleLine = true,
             shape = shape,
             placeholder = { Text(placeholder) },
-            leadingIcon = leadingIcon,
-            trailingIcon = trailingIcon,
+            // Left-handed, the cross is on the other side, the magnifier taking its place.
+            leadingIcon = if (LocalLeftHanded.current) trailingIcon else leadingIcon,
+            trailingIcon = if (LocalLeftHanded.current) leadingIcon else trailingIcon,
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = clear,
                 unfocusedContainerColor = clear,
@@ -713,6 +739,7 @@ private fun GlassSearchField(
  */
 @Composable
 private fun FolderActions(
+    search: @Composable () -> Unit,
     folder: Folder,
     labels: List<String>,
     activeLabel: String,
@@ -720,12 +747,15 @@ private fun FolderActions(
     onLabel: (String) -> Unit,
     onSettings: () -> Unit,
 ) {
+    val panes = listOf<@Composable () -> Unit>(search, {
     RoundPane(R.drawable.ic_archive, R.string.folder_archive, folder == Folder.ARCHIVED) {
         onFolder(if (folder == Folder.ARCHIVED) Folder.NOTES else Folder.ARCHIVED)
     }
+    }, {
     RoundPane(R.drawable.ic_delete, R.string.folder_trash, folder == Folder.DELETED) {
         onFolder(if (folder == Folder.DELETED) Folder.NOTES else Folder.DELETED)
     }
+    }, {
     if (labels.isNotEmpty()) {
         var open by remember { mutableStateOf(false) }
         Box {
@@ -736,7 +766,11 @@ private fun FolderActions(
             }
         }
     }
+    }, {
     RoundPane(R.drawable.ic_settings, R.string.settings_title, false, onSettings)
+    })
+    // Left-handed, the panes are laid from the other end.
+    (if (LocalLeftHanded.current) panes.asReversed() else panes).forEach { it() }
 }
 
 /**
@@ -770,13 +804,14 @@ private fun RoundPane(icon: Int, label: Int, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SectionLabel(text: String) {
+private fun SectionLabel(text: String, direction: TextDirection = TextDirection.Unspecified, modifier: Modifier = Modifier) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelLarge,
+        style = MaterialTheme.typography.labelLarge.copy(textDirection = direction),
         // Every title in the accent (the user, 2026-10-31), as Modules' SettingsSectionTitle.
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 6.dp, top = 10.dp, bottom = 2.dp),
+        // At the grid's gutter, with the cards.
+        modifier = modifier.padding(top = 10.dp, bottom = 2.dp),
     )
 }
 
@@ -803,6 +838,8 @@ private fun EmptyState(folder: Folder, searching: Boolean, labelled: Boolean, mo
 private fun Dialogs(
     asking: Ask,
     labelsOfSelection: Set<String>,
+    // The colour the notes aimed at all share, null when they differ.
+    colorOfSelection: com.yaz.notes.model.NoteColor?,
     allLabels: List<String>,
     onClose: () -> Unit,
     onColor: (com.yaz.notes.model.NoteColor) -> Unit,
@@ -812,7 +849,7 @@ private fun Dialogs(
 ) {
     when (asking) {
         Ask.NONE -> Unit
-        Ask.COLOR -> ColorDialog(onDismiss = onClose, onPick = onColor)
+        Ask.COLOR -> ColorDialog(selected = colorOfSelection, onDismiss = onClose, onPick = onColor)
         Ask.LABELS -> LabelDialog(
             labels = allLabels,
             checked = labelsOfSelection,

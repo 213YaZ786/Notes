@@ -40,6 +40,8 @@ data class AppSettings(
     val pureBlack: Boolean = false,
     /** Multiplier on every text style, one of the steps in ui.theme.TEXT_SCALES. */
     val textScale: Float = 1f,
+    /** The buttons of the docks and the top row laid from the other end, never a gesture nor a text. */
+    val leftHanded: Boolean = false,
 )
 
 /**
@@ -57,6 +59,7 @@ object SettingsCodec {
     const val THEME_MODE = "look.theme"
     const val PURE_BLACK = "look.pureBlack"
     const val TEXT_SCALE = "look.textScale"
+    const val LEFT_HANDED = "look.leftHanded"
 
     /**
      * When the app was last put away, on the clock that counts since the
@@ -86,6 +89,7 @@ object SettingsCodec {
             themeMode = decodeThemeMode(rows[THEME_MODE]),
             pureBlack = rows[PURE_BLACK] == "true",
             textScale = decodeTextScale(rows[TEXT_SCALE]),
+            leftHanded = rows[LEFT_HANDED] == "true",
         )
     }
 
@@ -120,9 +124,7 @@ object SettingsCodec {
 
     fun encodeGlass(on: Boolean): Pair<String, String> = GLASS to on.toString()
 
-    // The theme, pure black and text size rows, read and written as the rows above: decodeNoteTimestamp,
-    // encodeNoteTimestamp, encodeGlass and encodeLockTimeout of this codec
-    // https://github.com/213YaZ786/Notes/blob/main/app/src/main/java/com/yaz/notes/model/AppSettings.kt#SettingsCodec
+    // The theme, pure black and text size rows, read and written as the rows above.
 
     /** An unknown or damaged name falls back to the default theme, the system's. */
     fun decodeThemeMode(raw: String?): ThemeMode =
@@ -131,6 +133,10 @@ object SettingsCodec {
     fun encodeThemeMode(mode: ThemeMode): Pair<String, String> = THEME_MODE to mode.name
 
     fun encodePureBlack(on: Boolean): Pair<String, String> = PURE_BLACK to on.toString()
+
+    // As Frontr's setPureBlack writes its Appearance switch, a row here:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setPureBlack
+    fun encodeLeftHanded(on: Boolean): Pair<String, String> = LEFT_HANDED to on.toString()
 
     /** A step of TEXT_SCALES; anything else, damaged or from another version, reads as the default size. */
     fun decodeTextScale(raw: String?): Float =

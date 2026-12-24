@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ColorScheme
@@ -29,17 +28,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
@@ -55,7 +56,8 @@ import kotlinx.coroutines.launch
 private const val PREVIEW_LINES = 8
 private const val PREVIEW_ITEMS = 6
 
-private val CARD_CORNER = 22.dp
+/** Far more than the preview's lines hold; the rest of a long text is never laid out on the wall. */
+internal const val PREVIEW_CHARS = 4_000
 
 /** How much of its colour a coloured note lays over the glass. */
 internal const val NOTE_WASH = 0.6f
@@ -105,7 +107,7 @@ fun NoteCard(
         animationSpec = motion.defaultEffectsSpec(),
         label = "card outline colour",
     )
-    val shape = RoundedCornerShape(CARD_CORNER)
+    val shape = MaterialTheme.shapes.largeIncreased
     // A coloured note is glass washed with its colour, a plain one is clear glass.
     val tint = noteContainerColor(note.color)
     val pane = when {
@@ -150,9 +152,12 @@ fun NoteCard(
             if (note.title.isNotBlank()) {
                 // The title takes the lines it needs and the card grows with it; a word too long for the line
                 // shrinks, last, never under 14 sp.
+                // Every text the user wrote takes its direction from its own first strong letter, paragraph by
+                // paragraph, and the card's width so a right-to-left one starts at the right.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/style/TextDirection.kt#TextDirection
                 WrappedName(
                     text = note.title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Content),
                 )
             }
             when (note.type) {
@@ -162,14 +167,16 @@ fun NoteCard(
                         // note reads differently on the wall and in the
                         // editor. A link keeps its underline in the card's
                         // text colour, so it reads on every ground.
+                        // Only what the preview can show is laid out; annotate clips the spans to it.
                         text = annotate(
-                            text = note.body,
+                            text = note.body.truncate(PREVIEW_CHARS).toString(),
                             spans = note.spans,
                             linkColor = font,
                         ),
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
                         maxLines = PREVIEW_LINES,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 NoteType.LIST -> ListPreview(note)
@@ -178,10 +185,23 @@ fun NoteCard(
                 // A label's name is never cut: the names wrap under one another.
                 WrappedName(
                     text = note.labels.joinToString(separator = "   "),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
                 )
             }
         }
+    }
+}
+
+/**
+ * NotallyX's truncate, without its "(n more characters)" words: the card's maxLines draws the ellipsis.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/MiscExtensions.kt#truncate
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ */
+private fun CharSequence.truncate(limit: Int): CharSequence {
+    return if (length > limit) {
+        take(limit)
+    } else {
+        this
     }
 }
 
@@ -196,31 +216,42 @@ private fun NoteStamp(at: Long, format: NoteTimestamp) {
     WrappedName(text = text, style = MaterialTheme.typography.labelSmall)
 }
 
+/**
+ * The first lines of a checklist, an empty box or a ticked one before each, as tall as a line of its text and in the
+ * note's text colour, an indented line pushed in; then how many are left.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/main/BaseNoteVH.kt#bindList
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * not ported: bindListSearch (platform: the wall highlights nothing)
+ * not ported: bindItemsRemaining (platform: the line below the list)
+ * not ported: forceShowFirstItem (platform: the constant is never below one)
+ * not ported: setTextSizeSp, updatePadding (platform: theme styles and Compose spacing)
+ * not ported: updateLayoutParams (platform: Compose padding on the row)
+ */
 @Composable
 private fun ListPreview(note: Note) {
-    val shown = note.items.take(PREVIEW_ITEMS)
+    val filteredList = note.items.take(PREVIEW_ITEMS)
+    val box = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (item in shown) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        for (item in filteredList) {
+            Row(modifier = Modifier.padding(start = if (item.indent > 0) 20.dp else 0.dp)) {
                 Icon(
-                    painter = painterResource(
-                        if (item.checked) R.drawable.ic_check else R.drawable.ic_checklist,
-                    ),
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp).padding(end = 0.dp),
+                    painter = painterResource(handleChecked(item.checked)),
+                    // A ticked box is said, an empty one nothing.
+                    contentDescription = if (item.checked) stringResource(R.string.item_ticked) else null,
+                    modifier = Modifier.size(box),
                     tint = LocalContentColor.current,
                 )
                 Text(
-                    text = item.body,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = item.body.truncate(PREVIEW_CHARS).toString(),
+                    style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
                     fontFamily = FontFamily.Default,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 8.dp),
+                    modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
             }
         }
-        val rest = note.items.size - shown.size
+        val rest = note.items.size - filteredList.size
         if (rest > 0) {
             Text(
                 text = pluralStringResource(R.plurals.more_items, rest, rest),
@@ -229,6 +260,11 @@ private fun ListPreview(note: Note) {
         }
     }
 }
+
+// NotallyX's handleChecked: its checkbox_16 or checkbox_outline_16.
+// https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/main/BaseNoteVH.kt#handleChecked
+private fun handleChecked(checked: Boolean): Int =
+    if (checked) R.drawable.checkbox_16 else R.drawable.checkbox_outline_16
 
 /**
  * The colour of everything written on a note: the theme's text colour that stands out from the note's ground,
@@ -295,6 +331,8 @@ internal fun WrappedName(
         val size = rememberGroupLabelSize(listOf(text), style, maxWidth)
         // The line height follows the size, or a shrunk name keeps the gaps of the larger one between its lines.
         val lineHeight = if (style.lineHeight.isSp && style.fontSize.isSp && size.isSp) style.lineHeight * (size.value / style.fontSize.value) else style.lineHeight
-        Text(text, style = style.copy(fontSize = size, lineHeight = lineHeight), color = color, textAlign = textAlign)
+        // A user's name takes the width, so its own direction decides its side.
+        val width = if (style.textDirection == TextDirection.Content) Modifier.fillMaxWidth() else Modifier
+        Text(text, modifier = width, style = style.copy(fontSize = size, lineHeight = lineHeight), color = color, textAlign = textAlign)
     }
 }

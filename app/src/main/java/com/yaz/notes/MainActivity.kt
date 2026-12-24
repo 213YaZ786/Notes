@@ -6,6 +6,7 @@ import androidx.compose.material3.DrawerDefaults
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import com.yaz.notes.ui.glass.LocalGlass
+import com.yaz.notes.ui.component.LocalLeftHanded
 import com.yaz.notes.ui.glass.glassGround
 import com.yaz.notes.ui.glass.glassZone
 import com.yaz.notes.ui.glass.rememberGlassLook
@@ -41,7 +42,12 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import android.view.View
+import android.view.ViewTreeObserver.OnPreDrawListener
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
@@ -90,6 +96,33 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
+    /** Set once the settings are read, or could not be: the splash screen has nothing left to wait for. */
+    private var loaded = false
+
+    /**
+     * The system's splash screen stays until [keepOnScreenCondition] is false: no frame is drawn before. Asked before
+     * each frame, the listener takes itself off the first time it lets one through. For minSdk 31, the platform's own
+     * splash, as androidx core-splashscreen writes it (Android's splash screen guide, "keep it on-screen longer"):
+     * https://raw.githubusercontent.com/androidx/androidx/androidx-main/core/core-splashscreen/src/main/java/androidx/core/splashscreen/SplashScreen.kt#setKeepOnScreenCondition
+     * not ported: splashScreenWaitPredicate (platform: the condition is read straight from the parameter)
+     * not ported: mSplashScreenViewProvider, dispatchOnExitAnimation (platform: the system dismisses its own splash)
+     */
+    private fun setKeepOnScreenCondition(keepOnScreenCondition: () -> Boolean) {
+        val contentView = findViewById<View>(android.R.id.content)
+        val observer = contentView.viewTreeObserver
+        observer.addOnPreDrawListener(
+            object : OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    if (keepOnScreenCondition()) {
+                        return false
+                    }
+                    contentView.viewTreeObserver.removeOnPreDrawListener(this)
+                    return true
+                }
+            },
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -103,9 +136,15 @@ class MainActivity : ComponentActivity() {
             WindowManager.LayoutParams.FLAG_SECURE,
             WindowManager.LayoutParams.FLAG_SECURE,
         )
+        // Kept on the splash screen while the settings are read, as Now in Android keeps it while its UI state loads:
+        // https://raw.githubusercontent.com/android/nowinandroid/main/app/src/main/kotlin/com/google/samples/apps/nowinandroid/MainActivity.kt#onCreate
+        // not ported: installSplashScreen (platform: minSdk 31 shows the splash)
+        // not ported: themeSettings, uiState, enableEdgeToEdge, setContent (in app/src/main/java/com/yaz/notes/MainActivity.kt#onCreate)
+        // not ported: forYouDeepLinkMatcher, rememberNiaAppState, analyticsHelper (platform: no links, network, analytics)
+        setKeepOnScreenCondition { !loaded }
         // The theme is set inside NotesApp, once the stored settings are read.
         setContent {
-            NotesApp()
+            NotesApp(onLoaded = { loaded = true })
         }
         if (savedInstanceState == null) {
             val sinceStart = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
@@ -146,7 +185,7 @@ private sealed interface SettingsState {
 
 // Renamed from AmehrugApp, same code; naming as in https://github.com/213YaZ786/SMS (MainActivity.kt).
 @Composable
-private fun NotesApp() {
+private fun NotesApp(onLoaded: () -> Unit) {
     // Each Try again is a new attempt: the key starts the reading over.
     var attempt by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     // Retained, so a screen made again starts from the settings already read and never shows the opening page again.
@@ -177,6 +216,8 @@ private fun NotesApp() {
             read.value = SettingsState.Failed
         }
     }
+    // Ready or Failed releases the splash screen, at once on a screen made again, the state being retained.
+    if (state != SettingsState.Loading) SideEffect(onLoaded)
     val locked by AppGraph.lock.locked.collectAsState()
     // What the pages saved and retained, held above the lock: unlocked, the user is back in the note, its text, undo
     // and cursor with it. While locked nothing of the notes is composed.
@@ -248,7 +289,16 @@ internal fun NotesSurface(settings: AppSettings, dynamicColor: Boolean = true, c
         // content colour to what it holds (LocalContentColor provides contentColor); without it Compose draws them in
         // Material's default black, unreadable by night (Settings > Troubleshooting's version line).
         // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/Surface.kt#Surface
-        CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+        // Left-handed: the side the buttons of the docks and the top row are laid from, read where they are laid out,
+        // their dialogs and menus too, as FlorisBoard's ImeUi reads its one-handed side. The layout direction stays
+        // the system's.
+        // https://raw.githubusercontent.com/florisboard/florisboard/v0.5.2/app/src/main/kotlin/dev/patrickgold/florisboard/FlorisImeService.kt#ImeUi
+        // not ported: ImeUi's keyboard, IME window, OneHandedPanel and its scale factor (platform: an app, no keyboard)
+        CompositionLocalProvider(
+            LocalGlass provides look,
+            LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+            LocalLeftHanded provides settings.leftHanded,
+        ) {
             Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) {
                 content()
             }
@@ -421,25 +471,21 @@ private const val SETTINGS = "settings"
 private const val DIAGNOSTICS = "diagnostics"
 
 // Internal, so the screenshot tests draw the opening and failed pages themselves.
+// Material's LoadingIndicator alone, centred, named by [message] for TalkBack; seen after Try again, the first read
+// being behind the splash screen.
+// https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/LoadingIndicator.kt#LoadingIndicator
+// not ported: LoadingIndicator (platform: Material's own, called as it is)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun MessageScreen(message: String) {
     Scaffold(modifier = Modifier.fillMaxSize(), containerColor = Color.Transparent) { insets ->
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(insets)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(insets),
+            contentAlignment = Alignment.Center,
         ) {
-            CircularProgressIndicator()
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 16.dp),
-            )
+            LoadingIndicator(modifier = Modifier.semantics { contentDescription = message })
         }
     }
 }

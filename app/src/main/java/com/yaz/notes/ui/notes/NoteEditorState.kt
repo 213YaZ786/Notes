@@ -49,6 +49,7 @@ internal class NoteEditorState(
     private val attachmentStore: AttachmentStore,
     private val scope: CoroutineScope,
     private val application: Context,
+    private val pictureLimit: Int = AttachmentStore.MAX_READ,
 ) {
     var loaded by mutableStateOf(noteId == 0L)
         private set
@@ -95,7 +96,6 @@ internal class NoteEditorState(
     val attachments = mutableStateListOf<Attachment>()
 
     // The bars open over the note.
-    var showColors by mutableStateOf(false)
     var showStyles by mutableStateOf(false)
     var showExport by mutableStateOf(false)
 
@@ -285,12 +285,21 @@ internal class NoteEditorState(
                 saveLock.withLock {
                     if (gone) return@withLock
                     check(loaded) { "the note was not read" }
-                    // The note must exist before a file can point at it.
-                    if (savedId == 0L && !write(current(), force = true)) return@withLock
                     val stored = withContext(Dispatchers.IO) {
                         application.contentResolver.openInputStream(uri)?.use { input -> attachmentStore.write(input) }
                     } ?: error("the picture could not be opened")
+                    // Past what the app reads back, it could never be shown: not kept, and said.
+                    if (attachmentStore.plaintextSize(stored) > pictureLimit) {
+                        attachmentStore.delete(stored)
+                        say(R.string.attachment_too_big)
+                        return@withLock
+                    }
                     try {
+                        // The note must exist before a row can point at the file.
+                        if (savedId == 0L && !write(current(), force = true)) {
+                            attachmentStore.delete(stored)
+                            return@withLock
+                        }
                         val attachment = Attachment(
                             kind = AttachmentKind.IMAGE,
                             fileName = stored,

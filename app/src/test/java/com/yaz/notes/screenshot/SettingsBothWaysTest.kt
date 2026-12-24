@@ -20,6 +20,7 @@ import com.yaz.notes.model.AppSettings
 import com.yaz.notes.model.NoteColor
 import com.yaz.notes.model.ThemeMode
 import com.yaz.notes.ui.SettingsScreen
+import com.yaz.notes.ui.component.LocalLeftHanded
 import com.yaz.notes.ui.glass.GlassLook
 import com.yaz.notes.ui.glass.LocalGlass
 import com.yaz.notes.ui.theme.NotesTheme
@@ -241,6 +242,25 @@ class SettingsBothWaysTest : ScreenshotBase() {
         assertNull(seen.glass)
         change { setGlass(true) }
         assertNotNull(seen.glass)
+    }
+
+    // Left-handed reaches the screens through the app's frame, and comes back: the CompositionLocal's current value,
+    // https://developer.android.com/develop/ui/compose/compositionlocal
+    @Test
+    fun leftHanded() {
+        var given = false
+        compose.activity.setContent {
+            NotesSurface(stored.value) {
+                val side = LocalLeftHanded.current
+                SideEffect { given = side }
+            }
+        }
+        compose.waitForIdle()
+        assertFalse(given)
+        change { setLeftHanded(true) }
+        assertTrue(given)
+        change { setLeftHanded(false) }
+        assertFalse(given)
     }
 
     private fun settingsPage() {

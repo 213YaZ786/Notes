@@ -9,7 +9,10 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.TextAutoSize
@@ -264,7 +267,6 @@ internal fun PasswordDialog(
 ) {
     // The dialog as it was, its two value fields now the kit's: each field's state the kit's, read as text, and its
     // field called as Frontr's FolderDialog calls DialogNameField.
-    // https://github.com/213YaZ786/Notes/blob/main/app/src/main/java/com/yaz/notes/ui/BackupSection.kt#PasswordDialog
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/component/FolderDialog.kt#FolderDialog
     // not ported: FolderDialog (this dialog keeps its own steps; only the state and the field's call come over)
     val passwordState = rememberDialogNameState()
@@ -299,23 +301,32 @@ internal fun PasswordDialog(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                if (!longEnough && password.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.backup_password_short, BackupCrypto.MIN_PASSWORD),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                // The error's line keeps its place, as high as the longest one, so no field moves when it comes: every
+                // possible line is laid out unseen and unread under the one shown.
+                val short = stringResource(R.string.backup_password_short, BackupCrypto.MIN_PASSWORD)
+                val mismatch = stringResource(R.string.backup_password_mismatch)
+                val shown = when {
+                    !longEnough && password.isNotEmpty() -> short
+                    !matching && again.isNotEmpty() -> mismatch
+                    else -> null
                 }
-                if (!matching && again.isNotEmpty()) {
-                    Text(
-                        text = stringResource(R.string.backup_password_mismatch),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 8.dp),
-                    )
+                Box(modifier = Modifier.padding(top = 8.dp), contentAlignment = Alignment.TopCenter) {
+                    for (line in listOfNotNull(short, mismatch.takeIf { confirmField })) {
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.bodyMedium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.alpha(0f).clearAndSetSemantics {},
+                        )
+                    }
+                    if (shown != null) {
+                        Text(
+                            text = shown,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         },

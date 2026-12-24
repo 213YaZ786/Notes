@@ -69,6 +69,31 @@ class EditorScreenshotTest : ScreenshotBase() {
     @Test
     fun list() = editor("editor_list", "Groceries", { it.listId }, NoteType.LIST)
 
+    // The dock's More open, in the menu's own window. As note() above, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun more() {
+        val shelf = Shelf.full(compose.activity.applicationContext)
+        try {
+            val interact = {
+                compose.waitUntilAtLeastOneExists(hasText("Garden plan"), 10_000)
+                compose.onNodeWithContentDescription("More").performClick()
+                compose.waitForIdle()
+            }
+            captureAll("editor_more", interact = interact, window = true) {
+                NoteEditorScreen(
+                    noteId = shelf.colouredId,
+                    newType = NoteType.NOTE,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                )
+            }
+        } finally {
+            shelf.close()
+        }
+    }
+
     // requests.md point 11: the dock's Aa opened over the coloured note, its bold first word selected, so Bold shows
     // on. Once the note is drawn the clock is stopped (the focused field's cursor would keep waitForIdle busy,
     // ScreenshotBase's held), the Aa tapped, the body focused and the word selected through the field's own semantics,

@@ -58,7 +58,12 @@ import com.yaz.notes.ui.component.SettingsSectionTitle
 import com.yaz.notes.ui.component.SettingsSwitchTile
 import com.yaz.notes.ui.component.SettingsTile
 import com.yaz.notes.ui.component.SettingsTileGrid
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.hardware.biometrics.BiometricManager
+import android.provider.Settings
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT, THEME, TEXT_SIZE }
 
@@ -79,6 +84,12 @@ private fun appearanceTiles(settings: AppSettings, repository: SettingsRepositor
         id = "glass", name = stringResource(R.string.settings_glass), title = stringResource(R.string.settings_glass),
         icon = SettingsIcons.AutoAwesome, summary = stringResource(R.string.settings_glass_summary),
         checked = settings.glass, onChange = { on -> scope.userWrite(context) { repository.setGlass(on) } }
+    ),
+    // Left-handed, off by default: the buttons move, never a gesture nor a text.
+    SettingsSwitchTile(
+        id = "leftHanded", name = stringResource(R.string.settings_left_handed), title = stringResource(R.string.settings_left_handed),
+        icon = ImageVector.vectorResource(R.drawable.ic_swipe_left), summary = stringResource(R.string.settings_left_handed_summary),
+        checked = settings.leftHanded, onChange = { on -> scope.userWrite(context) { repository.setLeftHanded(on) } }
     )
 )
 
@@ -105,8 +116,14 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val canLock = remember { AppLock.available(context) }
-    val canUseBiometrics = remember { AppLock.biometricsAvailable(context) }
+    var canLock by remember { mutableStateOf(AppLock.available(context)) }
+    var canUseBiometrics by remember { mutableStateOf(AppLock.biometricsAvailable(context)) }
+    // Asked again on the way back, from Android's page to set a screen lock among others.
+    LifecycleResumeEffect(Unit) {
+        canLock = AppLock.available(context)
+        canUseBiometrics = AppLock.biometricsAvailable(context)
+        onPauseOrDispose {}
+    }
 
     var dialog by rememberSaveable { mutableStateOf(OpenDialog.NONE) }
     var sectionId by rememberSaveable { mutableStateOf("appearance") }
@@ -159,12 +176,19 @@ fun SettingsScreen(
             )
         ),
         security to listOfNotNull(
-            SettingsSwitchTile(
+            if (canLock) SettingsSwitchTile(
                 id = "lock", name = stringResource(R.string.settings_lock_name), title = stringResource(R.string.settings_lock),
                 icon = SettingsIcons.Lock,
-                summary = stringResource(if (canLock) R.string.settings_lock_summary else R.string.settings_lock_unavailable),
-                checked = settings.lockEnabled, enabled = canLock,
+                summary = stringResource(R.string.settings_lock_summary),
+                checked = settings.lockEnabled,
                 onChange = { enabled -> scope.userWrite(context) { repository.setLockEnabled(enabled) } }
+            ) else SettingsActionTile(
+                // The kit leaves a disabled switch out: without a screen lock the tile opens Android's page to set one.
+                id = "lock", name = stringResource(R.string.settings_lock_name), title = stringResource(R.string.settings_lock),
+                icon = SettingsIcons.Lock,
+                value = stringResource(R.string.settings_lock_unavailable),
+                summary = stringResource(R.string.settings_lock_unavailable),
+                onClick = { setScreenLock(context) }
             ),
             // What depends on the lock hides with it, as SMS's Relays hide with the encrypted chat off.
             if (settings.lockEnabled) SettingsActionTile(
@@ -308,6 +332,23 @@ fun SettingsScreen(
             onDismiss = { dialog = OpenDialog.NONE }
         )
         OpenDialog.NONE -> Unit
+    }
+}
+
+// Android's recipe when no credential is enrolled (BIOMETRIC_ERROR_NONE_ENROLLED): its own page to create one, asked
+// for what the app's lock accepts (BiometricGate). The security settings where a phone has no such page.
+// https://developer.android.com/identity/sign-in/biometric-auth
+private fun setScreenLock(context: Context) {
+    val enrollIntent = Intent(Settings.ACTION_BIOMETRIC_ENROLL).apply {
+        putExtra(
+            Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED,
+            BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL,
+        )
+    }
+    try {
+        context.startActivity(enrollIntent)
+    } catch (e: ActivityNotFoundException) {
+        context.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS))
     }
 }
 

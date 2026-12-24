@@ -5,7 +5,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isSelected
+import com.yaz.notes.model.NoteColor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
@@ -175,6 +181,77 @@ class NoteHoldTest {
         compose.waitUntilAtLeastOneExists(hasText("Passport renewal"), 10_000)
         compose.waitForIdle()
         assertDrawn("Passport renewal")
+    }
+
+    // The dock's "Notes" is lit on the notes, never in the trash or the archive: Compose's assertIsSelected.
+    // https://developer.android.com/develop/ui/compose/testing/apis
+    @Test
+    fun notesLitOnTheNotes() {
+        wall()
+        compose.onNodeWithContentDescription("Notes").assertIsSelected()
+    }
+
+    // https://developer.android.com/develop/ui/compose/testing/apis
+    @Test
+    fun notesUnlitInTheTrash() {
+        wall(folder = Folder.DELETED, ready = "Meeting moved")
+        compose.onNodeWithContentDescription("Notes").assertIsNotSelected()
+    }
+
+    // Unpinned, the note goes to the other part and its card is the same one, under the same key: the node keeps its
+    // semantics id (fetchSemanticsNode, https://developer.android.com/develop/ui/compose/testing/apis).
+    @Test
+    fun aNoteChangingPartKeepsItsCard() {
+        wall()
+        val card = compose.onNodeWithText("Passport renewal").fetchSemanticsNode().id
+        compose.onNodeWithText("Passport renewal").performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Unpin").performClick()
+        compose.waitUntilDoesNotExist(hasText("Pinned"), 10_000)
+        compose.waitForIdle()
+        assertEquals(card, compose.onNodeWithText("Passport renewal").fetchSemanticsNode().id)
+    }
+
+    // The top row and the open search field are one height: the wall does not move under them. The clock moved by
+    // hand, as WallScreenshotTest opens the search (https://developer.android.com/develop/ui/compose/testing/synchronization).
+    @Test
+    fun theSearchFieldLeavesTheWallInPlace() {
+        wall()
+        val top = { compose.onNodeWithText("Passport renewal").fetchSemanticsNode().positionInRoot.y }
+        val closed = top()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(500)
+        compose.onAllNodesWithContentDescription("Settings").assertCountEquals(0)
+        assertEquals(closed, top())
+    }
+
+    // The colour grid checks a colour only when every note picked has it: two mint notes, then one of them fog. Compose's
+    // assertIsSelected and touch injection, as the tests above.
+    // https://developer.android.com/develop/ui/compose/testing/apis
+    @Test
+    fun colourCheckedOnlyWhenAllTheSelectionSharesIt() {
+        wall()
+        val first = idOf("Passport renewal")
+        val second = runBlocking { shelf!!.notes.allNotes() }.first { it.title.startsWith("A very long title") }.id
+        runBlocking { shelf!!.notes.setColor(listOf(first, second), NoteColor.MINT) }
+        compose.onNodeWithText("Passport renewal").performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText("Select").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("A very long title", substring = true).performTouchInput { click() }
+        compose.waitForIdle()
+        compose.onNodeWithText("2").assertExists()
+        compose.onNodeWithContentDescription("More").performClick()
+        compose.onNodeWithText("Colour").performClick()
+        compose.waitUntilAtLeastOneExists(hasContentDescription("Mint") and isSelected(), 10_000)
+
+        runBlocking { shelf!!.notes.setColor(listOf(second), NoteColor.FOG) }
+        compose.waitUntilDoesNotExist(hasContentDescription("Mint") and isSelected(), 10_000)
+        for (name in listOf("No colour", "Coral", "Orange", "Sand", "Storm", "Fog", "Sage", "Mint", "Dusk", "Flower", "Blossom", "Clay")) {
+            compose.onNodeWithContentDescription(name).assertIsNotSelected()
+        }
     }
 
     @Test

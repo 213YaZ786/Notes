@@ -5,6 +5,9 @@ import androidx.activity.ComponentActivity
 import android.net.Uri
 import android.os.Looper
 import android.view.KeyEvent
+import android.view.View
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -205,6 +208,37 @@ class NoteKeptTest {
 
     private fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
 
+    /** Whether the activity's next frame is held back, as its splash screen's listener answers it. */
+    private fun held(scenario: ActivityScenario<MainActivity>): Boolean {
+        var held = false
+        scenario.onActivity { held = it.findViewById<View>(android.R.id.content).viewTreeObserver.dispatchOnPreDraw() }
+        return held
+    }
+
+    // The splash screen stays while the settings are read and leaves once they are. The listeners are asked as a frame
+    // asks them: https://developer.android.com/reference/android/view/ViewTreeObserver#dispatchOnPreDraw()
+    @Test
+    fun theSplashStaysUntilTheSettingsAreRead() {
+        gate.close()
+        compose.mainClock.autoAdvance = false
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        frames { shown("Opening") }
+        assertTrue(held(scenario))
+        gate.open()
+        frames { shown("New note") }
+        assertFalse(held(scenario))
+    }
+
+    // Settings that cannot be read (their table gone) release the splash screen too, on the failed page.
+    // https://developer.android.com/reference/android/view/ViewTreeObserver#dispatchOnPreDraw()
+    @Test
+    fun aFailedReadLeavesTheSplashForTheFailedPage() {
+        database.openHelper.writableDatabase.execSQL("DROP TABLE settings")
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        waitForText("Try again")
+        assertFalse(held(scenario))
+    }
+
     @Test
     fun aTurnOfTheScreenKeepsTheNoteAndItsUndo() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
@@ -310,17 +344,17 @@ class NoteKeptTest {
         runBlocking {
             for (i in 1..60) notes.importNote(Note(title = "Note $i", createdAt = 1_000L * i, modifiedAt = 1_000L * i))
         }
-        ActivityScenario.launch(MainActivity::class.java)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
         waitForText("Note 60")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Note 20"))
         compose.waitForIdle()
         val card = { compose.onNode(hasText("Note 20") and !hasSetTextAction()) }
         val place = card().fetchSemanticsNode().positionInRoot
         card().performTouchInput { click() }
-        compose.waitUntil(10_000) { shown("Back") }
+        compose.waitUntil(10_000) { shown("Pin") }
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Back").performClick()
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         frames { shown("New note") }
         card().assertExists()
         compose.mainClock.autoAdvance = true
@@ -353,14 +387,14 @@ class NoteKeptTest {
 
     @Test
     fun aNewNoteRightAfterANewNoteIsBlank() {
-        ActivityScenario.launch(MainActivity::class.java)
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
         compose.waitUntil(10_000) { shown("New note") }
         compose.onNodeWithContentDescription("New note").performClick()
         compose.waitForIdle()
         field(2).performTextInput("First")
         compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithContentDescription("Back").performClick()
+        scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         // The wall is coming back while the editor still fades.
         frames { shown("New note") }
         compose.onNodeWithContentDescription("New note").performClick()

@@ -1,17 +1,21 @@
 package com.yaz.notes.ui.notes
 
 import androidx.compose.foundation.background
-import com.yaz.notes.ui.component.FloatingSurface
+import com.yaz.notes.ui.component.PageGutter
 import com.yaz.notes.ui.glass.LocalGlass
 import com.yaz.notes.ui.glass.glassZone
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.border
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -29,10 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.OutputTransformation
@@ -41,7 +42,8 @@ import androidx.compose.foundation.text.input.TextFieldState
 import com.yaz.notes.ui.component.GlassCheck
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import com.yaz.notes.ui.component.BoldIconButton
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -79,6 +81,7 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yaz.notes.AppGraph
@@ -110,8 +113,7 @@ import com.yaz.notes.crypto.AttachmentStore
  *
  * Nothing typed here is ever only in memory for long. The note is written
  * a second after the last keystroke, again the moment the app goes to the
- * background, and again when the screen is left, by the arrow or by the back
- * gesture. Losing a note because the system reclaimed the app is the thing
+ * background, and again when the screen is left by Back. Losing a note because the system reclaimed the app is the thing
  * this screen exists to prevent.
  */
 // ExperimentalFoundationApi for TextFieldState.undoState (androidx text/input/TextFieldState.kt).
@@ -134,288 +136,311 @@ fun NoteEditorScreen(
         NoteEditorState(savedId, newType, repository, AttachmentStore(application), AppGraph.appScope, application)
     }
     with(state) {
+        var picking by rememberSaveable { mutableStateOf(false) }
 
-    // Moving the cursor drops a style that was asked for and never used: a
-    // selection change with the text unchanged, the old onValueChange's second
-    // branch. snapshotFlow on the state's text and selection
-    // (https://developer.android.com/develop/ui/compose/state#snapshotflow).
-    LaunchedEffect(bodyState) {
-        var lastText: CharSequence = bodyState.text
-        var lastSelection = bodyState.selection
-        snapshotFlow { bodyState.text to bodyState.selection }.collect { (text, selection) ->
-            if (selection != lastSelection && text.contentEquals(lastText)) pending = -1
-            lastText = text
-            lastSelection = selection
-        }
-    }
-    // The locale read from LocalConfiguration, as the Compose platform locals do (https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/platform/AndroidCompositionLocals.android.kt).
-    val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-
-    LaunchedEffect(state) { state.load() }
-    LaunchedEffect(state) { snapshotFlow { state.savedId }.collect { savedId = it } }
-    val close by rememberUpdatedState(onClose)
-    LaunchedEffect(state, state.closed) { if (state.closed) close() }
-
-    // The back gesture used to be handled one level up, where it changed the
-    // screen without writing anything. That is how a note was lost.
-    BackHandler { state.leave() }
-
-    // A pause of about a second after the last change is enough. It keeps the
-    // database quiet while someone types and still means a sudden kill costs
-    // a second of text rather than the whole note.
-    LaunchedEffect(state, loaded) {
-        if (!loaded) return@LaunchedEffect
-        snapshotFlow { current() }
-            .distinctUntilChanged()
-            .collectLatest { note ->
-                if (note.copy(id = 0L) == lastWritten) return@collectLatest
-                delay(AUTOSAVE_DELAY_MS)
-                store(note)
+        // Moving the cursor drops a style that was asked for and never used: a
+        // selection change with the text unchanged, the old onValueChange's second
+        // branch. snapshotFlow on the state's text and selection
+        // (https://developer.android.com/develop/ui/compose/state#snapshotflow).
+        LaunchedEffect(bodyState) {
+            var lastText: CharSequence = bodyState.text
+            var lastSelection = bodyState.selection
+            snapshotFlow { bodyState.text to bodyState.selection }.collect { (text, selection) ->
+                if (selection != lastSelection && text.contentEquals(lastText)) pending = -1
+                lastText = text
+                lastSelection = selection
             }
-    }
+        }
+        // The locale read from LocalConfiguration, as the Compose platform locals do (https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/platform/AndroidCompositionLocals.android.kt).
+        val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
 
-    // Leaving the app is the case that has to work. onStop calls this back,
-    // on a scope that outlives the screen, so the note is on disk before the
-    // system is free to kill the process.
-    DisposableEffect(state) {
-        AppGraph.onPendingWrite(state) { store(current()) }
-        onDispose { AppGraph.onPendingWrite(state, null) }
-    }
+        LaunchedEffect(state) { state.load() }
+        LaunchedEffect(state) { snapshotFlow { state.savedId }.collect { savedId = it } }
+        val close by rememberUpdatedState(onClose)
+        LaunchedEffect(state, state.closed) { if (state.closed) close() }
 
-    val picker = rememberLauncherForActivityResult(
-        ActivityResultContracts.PickVisualMedia(),
-    ) { uri -> if (uri != null) state.addPicture(uri) }
+        // The back gesture used to be handled one level up, where it changed the
+        // screen without writing anything. That is how a note was lost.
+        BackHandler { state.leave() }
 
-    if (state.unsaved) {
-        ConfirmDialog(R.string.note_not_saved, R.string.note_changes_lost, onConfirm = state::giveUp, onDismiss = state::stay)
-    }
+        // A pause of about a second after the last change is enough. It keeps the
+        // database quiet while someone types and still means a sudden kill costs
+        // a second of text rather than the whole note.
+        LaunchedEffect(state, loaded) {
+            if (!loaded) return@LaunchedEffect
+            snapshotFlow { current() }
+                .distinctUntilChanged()
+                .collectLatest { note ->
+                    if (note.copy(id = 0L) == lastWritten) return@collectLatest
+                    delay(AUTOSAVE_DELAY_MS)
+                    store(note)
+                }
+        }
 
-    val background by animateColorAsState(
-        targetValue = noteContainerColor(color),
-        // A colour is an effect: Material 3 Expressive's default effects spring (MotionScheme).
-        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
-        label = "note background",
-    )
+        // Leaving the app is the case that has to work. onStop calls this back,
+        // on a scope that outlives the screen, so the note is on disk before the
+        // system is free to kill the process.
+        DisposableEffect(state) {
+            AppGraph.onPendingWrite(state) { store(current()) }
+            onDispose { AppGraph.onPendingWrite(state, null) }
+        }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        // The page behind is plain. The note's colour belongs to the zones,
-        // the way it belongs to a card on the wall rather than to the wall.
-        containerColor = Color.Transparent,
-        // safeDrawing so the keyboard counts as an edge. Everything that is
-        // reached by hand lives at the bottom of this screen, so it has to
-        // ride above the keyboard rather than under it.
-        contentWindowInsets = WindowInsets.safeDrawing,
-    ) { insets ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(insets)
-                .padding(horizontal = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            // The date sits above everything, centred, and the note starts
-            // right under it.
-            EditorZone(background) {
-                DateField(
-                    // The editor always shows a date. When the settings ask
-                    // for no date on the cards, that choice is about the
-                    // wall, and the plain form is used here instead.
-                    shown = stampText(at = createdAt, format = timestamp)
-                        ?: NoteTimestamps.editable(
-                            at = if (createdAt > 0) createdAt else System.currentTimeMillis(),
-                            zone = ZoneId.systemDefault(),
-                            locale = locale,
-                        ),
-                    editing = editingDate,
-                    text = dateText,
-                    onFocus = { focused ->
-                        editingDate = focused
-                        dateText = if (focused) {
-                            NoteTimestamps.editable(
+        val picker = rememberLauncherForActivityResult(
+            ActivityResultContracts.PickVisualMedia(),
+        ) { uri -> if (uri != null) state.addPicture(uri) }
+
+        if (state.unsaved) {
+            ConfirmDialog(R.string.note_not_saved, R.string.note_changes_lost, onConfirm = state::giveUp, onDismiss = state::stay)
+        }
+
+        val background by animateColorAsState(
+            targetValue = noteContainerColor(color),
+            // A colour is an effect: Material 3 Expressive's default effects spring (MotionScheme).
+            animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+            label = "note background",
+        )
+
+        // What opens over the foot of the note unfolds and folds away on the theme's springs, the zone above giving it
+        // the room and keeping the line being written in view. ColumnScope's AnimatedVisibility, called as it is:
+        // expandVertically + fadeIn to enter, shrinkVertically + fadeOut to exit, its own defaults' shape.
+        // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedVisibility.kt#AnimatedVisibility
+        // not ported: AnimatedVisibility (platform: Compose's own, called as it is)
+        val enter = expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()) + fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec<Float>())
+        val exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec<Float>())
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            // The page behind is plain. The note's colour belongs to the zones,
+            // the way it belongs to a card on the wall rather than to the wall.
+            containerColor = Color.Transparent,
+            // safeDrawing so the keyboard counts as an edge. Everything that is
+            // reached by hand lives at the bottom of this screen, so it has to
+            // ride above the keyboard rather than under it.
+            contentWindowInsets = WindowInsets.safeDrawing,
+        ) { insets ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(insets)
+                    .padding(horizontal = PageGutter),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                // The date sits above everything, centred, and the note starts
+                // right under it.
+                EditorZone(background) {
+                    DateField(
+                        // The editor always shows a date. When the settings ask
+                        // for no date on the cards, that choice is about the
+                        // wall, and the plain form is used here instead.
+                        shown = stampText(at = createdAt, format = timestamp)
+                            ?: NoteTimestamps.editable(
                                 at = if (createdAt > 0) createdAt else System.currentTimeMillis(),
                                 zone = ZoneId.systemDefault(),
                                 locale = locale,
+                            ),
+                        editing = editingDate,
+                        text = dateText,
+                        onFocus = { focused ->
+                            editingDate = focused
+                            dateText = if (focused) {
+                                NoteTimestamps.editable(
+                                    at = if (createdAt > 0) createdAt else System.currentTimeMillis(),
+                                    zone = ZoneId.systemDefault(),
+                                    locale = locale,
+                                )
+                            } else {
+                                ""
+                            }
+                        },
+                        onTextChange = { typed ->
+                            dateText = typed
+                            val moment = NoteTimestamps.parse(
+                                text = typed,
+                                fallback = if (createdAt > 0) createdAt else System.currentTimeMillis(),
+                                zone = ZoneId.systemDefault(),
                             )
-                        } else {
-                            ""
-                        }
-                    },
-                    onTextChange = { typed ->
-                        dateText = typed
-                        val moment = NoteTimestamps.parse(
-                            text = typed,
-                            fallback = if (createdAt > 0) createdAt else System.currentTimeMillis(),
-                            zone = ZoneId.systemDefault(),
-                        )
-                        if (moment != null) createdAt = moment
-                    },
-                )
-            }
-            AttachmentStrip(attachments = attachments, onRemove = state::removeAttachment)
-            if (!loaded) Spacer(modifier = Modifier.weight(1f))
-            // A box, not a row: the zone runs the full width and the style
-            // buttons float over it, so the band does not stop short of
-            // them the way it did when they sat beside it.
-            if (loaded) Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                when (type) {
-                    NoteType.NOTE -> EditorZone(
-                        color = background,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        // The field fills the zone and scrolls inside itself, keeping
-                        // the cursor in view (androidx text/input/internal/
-                        // TextFieldCoreModifier.kt, updateScrollState): no outer scroll.
-                        StyledEditorField(
-                            state = bodyState,
-                            spans = { spans },
-                            inputTransformation = state.spansFollowText,
-                            placeholder = stringResource(R.string.editor_body),
-                            style = MaterialTheme.typography.bodyLarge,
-                            // The whole width: the styles left for the dock's Aa.
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                    NoteType.LIST -> EditorZone(
-                        color = background,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        Checklist(items = items, modifier = Modifier.fillMaxSize())
+                            if (moment != null) createdAt = moment
+                        },
+                    )
+                }
+                // The first picture unfolds the strip, the last one folds it away (the same AnimatedVisibility, enter and
+                // exit as above). Composed once the note is read, so the pictures a note already has are simply there.
+                // The last ones are kept for the strip to fold away with.
+                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/animation/animation/src/commonMain/kotlin/androidx/compose/animation/AnimatedVisibility.kt#AnimatedVisibility
+                // not ported: AnimatedVisibility (platform: Compose's own, called as it is)
+                if (loaded) {
+                    val last = remember { arrayOf(attachments.toList()) }
+                    val content = if (attachments.isEmpty()) last[0] else attachments.toList().also { last[0] = it }
+                    AnimatedVisibility(visible = attachments.isNotEmpty(), enter = enter, exit = exit) {
+                        AttachmentStrip(attachments = content, onRemove = state::removeAttachment)
                     }
                 }
-            }
-
-            // Everything below here is within reach of one thumb, which is
-            // the point of the layout: the styles, the colours, the title and
-            // the actions all sit under the text rather than above it. The
-            // styles unfold from the dock's Aa, as Apple Notes' Aa and Google
-            // Keep's formatting button do, so the note keeps its whole width.
-            if (type == NoteType.NOTE && showStyles) Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                    // The mask is worked out here rather than inside
-                    // the bar. Handing the bar a function that reads
-                    // state means the bar's own parameters never change,
-                    // so Compose skips it and the buttons never light up.
-                    val selection = bodyState.selection
-                    val activeStyles = if (selection.collapsed) {
-                        if (pending >= 0) {
-                            pending
-                        } else {
-                            TextSpans.maskBefore(spans, bodyState.text.length, selection.start)
-                        }
-                    } else {
-                        var mask = 0
-                        for (kind in STYLE_BUTTONS) {
-                            val covered = TextSpans.covers(
-                                spans,
-                                bodyState.text.length,
-                                selection.start,
-                                selection.end,
-                                kind,
+                if (!loaded) Spacer(modifier = Modifier.weight(1f))
+                // A box, not a row: the zone runs the full width and the style
+                // buttons float over it, so the band does not stop short of
+                // them the way it did when they sat beside it.
+                if (loaded) Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                    when (type) {
+                        NoteType.NOTE -> EditorZone(
+                            color = background,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            // The field fills the zone and scrolls inside itself, keeping
+                            // the cursor in view (androidx text/input/internal/
+                            // TextFieldCoreModifier.kt, updateScrollState): no outer scroll.
+                            StyledEditorField(
+                                state = bodyState,
+                                spans = { spans },
+                                inputTransformation = state.spansFollowText,
+                                placeholder = stringResource(R.string.editor_body),
+                                // The user's text reads by its own first strong letter.
+                                // https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/ui/ui-text/src/commonMain/kotlin/androidx/compose/ui/text/style/TextDirection.kt#TextDirection
+                                style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
+                                // The whole width: the styles left for the dock's Aa.
+                                modifier = Modifier.fillMaxSize(),
                             )
-                            if (covered) mask = mask or kind.bit
                         }
-                        mask
+                        NoteType.LIST -> EditorZone(
+                            color = background,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            Checklist(items = items, modifier = Modifier.fillMaxSize())
+                        }
                     }
-                    StyleBar(
-                        active = activeStyles,
-                        onToggle = { kind ->
-                            val at = bodyState.selection
-                            if (at.collapsed) {
-                                val base = if (pending >= 0) {
-                                    pending
-                                } else {
-                                    TextSpans.maskBefore(spans, bodyState.text.length, at.start)
-                                }
-                                pending = base xor kind.bit
+                }
+
+                // Everything below here is within reach of one thumb, which is
+                // the point of the layout: the styles, the title and the actions
+                // all sit under the text rather than above it. The styles unfold
+                // from the dock's Aa, as Apple Notes' Aa and Google Keep's
+                // formatting button do, so the note keeps its whole width.
+                AnimatedVisibility(visible = type == NoteType.NOTE && showStyles, enter = enter, exit = exit) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // The mask is worked out here rather than inside
+                        // the bar. Handing the bar a function that reads
+                        // state means the bar's own parameters never change,
+                        // so Compose skips it and the buttons never light up.
+                        val selection = bodyState.selection
+                        val activeStyles = if (selection.collapsed) {
+                            if (pending >= 0) {
+                                pending
                             } else {
-                                spans = TextSpans.toggle(
+                                TextSpans.maskBefore(spans, bodyState.text.length, selection.start)
+                            }
+                        } else {
+                            var mask = 0
+                            for (kind in STYLE_BUTTONS) {
+                                val covered = TextSpans.covers(
                                     spans,
                                     bodyState.text.length,
-                                    at.start,
-                                    at.end,
+                                    selection.start,
+                                    selection.end,
                                     kind,
                                 )
+                                if (covered) mask = mask or kind.bit
                             }
-                        },
-                        // TextFormattingAdapter's clearFormat: every style off the selection, then the toggles read
-                        // again. At a cursor NotallyX has nothing to clear and what is typed next is plain (its spans
-                        // stop at their end); Notes carries the style on, so the next characters are armed plain.
-                        onClearFormat = {
-                            val at = bodyState.selection
-                            if (at.collapsed) {
-                                pending = 0
-                            } else {
-                                spans = clearFormatting(spans, bodyState.text.length, at.start, at.end)
-                            }
-                        },
+                            mask
+                        }
+                        StyleBar(
+                            active = activeStyles,
+                            onToggle = { kind ->
+                                val at = bodyState.selection
+                                if (at.collapsed) {
+                                    val base = if (pending >= 0) {
+                                        pending
+                                    } else {
+                                        TextSpans.maskBefore(spans, bodyState.text.length, at.start)
+                                    }
+                                    pending = base xor kind.bit
+                                } else {
+                                    spans = TextSpans.toggle(
+                                        spans,
+                                        bodyState.text.length,
+                                        at.start,
+                                        at.end,
+                                        kind,
+                                    )
+                                }
+                            },
+                            // TextFormattingAdapter's clearFormat: every style off the selection, then the toggles read
+                            // again. At a cursor NotallyX has nothing to clear and what is typed next is plain (its
+                            // spans stop at their end); Notes carries the style on, so the next characters are armed
+                            // plain.
+                            onClearFormat = {
+                                val at = bodyState.selection
+                                if (at.collapsed) {
+                                    pending = 0
+                                } else {
+                                    spans = clearFormatting(spans, bodyState.text.length, at.start, at.end)
+                                }
+                            },
+                        )
+                    }
+                }
+                EditorZone(background) {
+                    EditorField(
+                        value = title,
+                        onValueChange = { title = it },
+                        placeholder = stringResource(R.string.editor_title),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center,
+                            textDirection = TextDirection.Content,
+                        ),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        minHeight = 40.dp,
                     )
-            }
-            if (showColors) {
-                ColorRow(selected = color, onSelect = { color = it })
-            }
-            EditorZone(background) {
-                EditorField(
-                    value = title,
-                    onValueChange = { title = it },
-                    placeholder = stringResource(R.string.editor_title),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                    ),
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    minHeight = 40.dp,
+                }
+                EditorDock(
+                    pinned = pinned,
+                    stylesOpen = if (type == NoteType.NOTE) showStyles else null,
+                    onStyles = { showStyles = !showStyles },
+                    onPin = { pinned = !pinned },
+                    onImage = {
+                        picker.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    onExport = { showExport = true },
+                    onColors = { picking = true },
+                    onArchive = state::archive,
+                    onTrash = state::trash,
                 )
             }
-            EditorDock(
-                pinned = pinned,
-                colorsOpen = showColors,
-                stylesOpen = if (type == NoteType.NOTE) showStyles else null,
-                onStyles = { showStyles = !showStyles },
-                onBack = state::leave,
-                onPin = { pinned = !pinned },
-                onImage = {
-                    picker.launch(
-                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                    )
-                },
-                onExport = { showExport = true },
-                onColors = { showColors = !showColors },
-                onArchive = state::archive,
-                onTrash = state::trash,
-            )
         }
-    }
 
-    // The note as it stands, saved or not. Exporting what is on screen is
-    // what someone means by exporting this note.
-    ExportControl(
-        visible = showExport,
-        notes = { listOf(current()) },
-        onDismiss = { showExport = false },
-    )
+        if (picking) {
+            ColorDialog(color, onDismiss = { picking = false }) {
+                color = it
+                picking = false
+            }
+        }
+
+        // The note as it stands, saved or not. Exporting what is on screen is
+        // what someone means by exporting this note.
+        ExportControl(
+            visible = showExport,
+            notes = { listOf(current()) },
+            onDismiss = { showExport = false },
+        )
     }
 }
 
 /**
  * The actions, in one pill at the bottom, the same shape as the dock on the
- * wall of notes.
- *
- * They used to be a row of icons in the top bar, which on a tall phone is
- * the one place a thumb cannot reach. Buttons shrink rather than overflow
- * when there are more of them than a narrow screen has room for, the same
- * rule the selection pill follows.
+ * wall of notes: the four of every day, the rest behind More.
  */
+// AppBarRow's samples: the actions that do not stay in the row are its last items.
+// https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/samples/src/main/java/androidx/compose/material3/samples/AppBarSamples.kt#BottomAppBarWithOverflow
 @Composable
 private fun EditorDock(
     pinned: Boolean,
-    colorsOpen: Boolean,
     /** Null for a list, which has no styles. */
     stylesOpen: Boolean?,
     onStyles: () -> Unit,
-    onBack: () -> Unit,
     onPin: () -> Unit,
     onImage: () -> Unit,
     onExport: () -> Unit,
@@ -423,89 +448,23 @@ private fun EditorDock(
     onArchive: () -> Unit,
     onTrash: () -> Unit,
 ) {
-    val actions = listOfNotNull(
-        DockAction(R.drawable.ic_back, R.string.action_back, false, onBack),
-        DockAction(
-            if (pinned) R.drawable.ic_pin else R.drawable.ic_pin_off,
-            R.string.action_pin,
-            pinned,
-            onPin,
-        ),
-        DockAction(R.drawable.ic_add, R.string.attachment_add, false, onImage),
-        // In the middle of the dock: Aa unfolds the styles above the title.
-        stylesOpen?.let { open -> DockAction(R.drawable.ic_text_format, R.string.action_styles, open, onStyles, keepFocus = true) },
-        DockAction(R.drawable.ic_palette, R.string.action_color, colorsOpen, onColors),
-        DockAction(R.drawable.ic_export, R.string.action_export, false, onExport),
-        DockAction(R.drawable.ic_archive, R.string.action_archive, false, onArchive),
-        DockAction(R.drawable.ic_delete, R.string.action_delete, false, onTrash),
-    )
     BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        val slot = ((maxWidth - 36.dp) / actions.size).coerceIn(38.dp, 50.dp)
-        FloatingSurface {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                for (action in actions) {
-                    DockButton(action, slot)
-                }
-            }
-        }
-    }
-}
-
-private data class DockAction(
-    val icon: Int,
-    val label: Int,
-    val on: Boolean,
-    val onClick: () -> Unit,
-    /** Touched without taking the focus, so a selection in the note stays as it is. */
-    val keepFocus: Boolean = false,
-)
-
-@Composable
-private fun DockButton(action: DockAction, slot: androidx.compose.ui.unit.Dp) {
-    val haptics = LocalHapticFeedback.current
-    Box(
-        modifier = Modifier.size(slot),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(
-            shape = CircleShape,
-            color = if (action.on) {
-                LocalGlass.current?.accentTint ?: MaterialTheme.colorScheme.secondaryContainer
-            } else {
-                Color.Transparent
-            },
-            contentColor = if (action.on) {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier
-                .size(slot - 4.dp)
-                .then(
-                    // The same raw tap as the style buttons (see StyleBar), named for TalkBack.
-                    if (action.keepFocus) Modifier.pointerInput(action.icon) {
-                        detectTapGestures {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            action.onClick()
-                        }
-                    } else Modifier.clickable {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        action.onClick()
-                    },
-                ),
+        AppBarRow(
+            // Aa, when there is one, the picture, the colour, the pin, then More.
+            maxItemCount = if (stylesOpen == null) 4 else 5,
+            slot = dockSlot(maxWidth + PageGutter * 2),
         ) {
-            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                Icon(
-                    painter = painterResource(action.icon),
-                    contentDescription = stringResource(action.label),
-                )
-            }
+            // Aa takes no focus: a selection in the note stays as it is.
+            if (stylesOpen != null) clickableItem(onStyles, R.drawable.ic_text_format, R.string.action_styles, checked = stylesOpen, keepFocus = true)
+            clickableItem(onImage, R.drawable.ic_add, R.string.attachment_add)
+            clickableItem(onColors, R.drawable.ic_palette, R.string.action_color)
+            clickableItem(onPin, if (pinned) R.drawable.ic_pin else R.drawable.ic_pin_off, R.string.action_pin, checked = pinned)
+            clickableItem(onExport, R.drawable.ic_export, R.string.action_export)
+            clickableItem(onArchive, R.drawable.ic_archive, R.string.action_archive)
+            clickableItem(onTrash, R.drawable.ic_delete, R.string.action_delete, danger = true)
         }
     }
 }
@@ -761,8 +720,10 @@ private fun EditorField(
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = minHeight),
-                    // The inner field is as wide as its text: a centred style is centred by the box.
+                    // The inner field is as wide as its text: a centred style is centred by the box. A line that
+                    // starts takes the whole width, so a right-to-left one starts at the right.
                     contentAlignment = if (style.textAlign == TextAlign.Center) Alignment.Center else Alignment.CenterStart,
+                    propagateMinConstraints = style.textAlign != TextAlign.Center,
                 ) {
                     if (value.isEmpty() && !focused) {
                         Text(
@@ -795,7 +756,7 @@ private fun EditorZone(
     content: @Composable () -> Unit,
 ) {
     val glass = LocalGlass.current
-    val shape = RoundedCornerShape(22.dp)
+    val shape = MaterialTheme.shapes.largeIncreased
     val plain = color == MaterialTheme.colorScheme.surfaceContainerLow
     // In glass the zone is clear glass, washed with the note's colour when
     // it has one, like its card on the wall.
@@ -887,19 +848,22 @@ private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = M
                 // colour and the tick colour as Checkbox's colors did.
                 // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MaterialTheme.kt#MaterialTheme
                 MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = font, onSurfaceVariant = font, onPrimary = tick)) {
+                    // Named for TalkBack by its line's words.
+                    val name = item.body.ifBlank { stringResource(R.string.item_empty) }
                     GlassCheck(
                         checked = item.checked,
                         onCheckedChange = { checked -> items[index] = item.copy(checked = checked) },
+                        modifier = Modifier.semantics { contentDescription = name },
                     )
                 }
                 EditorField(
                     value = item.body,
                     onValueChange = { text -> items[index] = item.copy(body = text) },
                     placeholder = stringResource(R.string.editor_item),
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { items.removeAt(index) }) {
+                BoldIconButton(onClick = { items.removeAt(index) }) {
                     Icon(
                         painter = painterResource(R.drawable.ic_close),
                         contentDescription = stringResource(R.string.action_remove_item),
@@ -912,62 +876,20 @@ private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = M
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { items.add(ListItem("")) }
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_add),
-                    contentDescription = null,
-                    modifier = Modifier.padding(start = 12.dp, end = 20.dp),
-                )
+                // In the width of the lines' boxes, so the words start where the lines' words do.
+                Box(
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(painter = painterResource(R.drawable.ic_add), contentDescription = null)
+                }
                 Text(
                     text = stringResource(R.string.editor_add_item),
                     style = MaterialTheme.typography.bodyLarge,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ColorRow(selected: NoteColor, onSelect: (NoteColor) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (option in NoteColor.entries) {
-            val chosen = option == selected
-            val swatch = noteContainerColor(option)
-            Surface(
-                shape = CircleShape,
-                color = swatch,
-                // The check on the chosen colour stands out from that colour (getContrastFontColor in NoteCard.kt).
-                contentColor = getContrastFontColor(swatch, MaterialTheme.colorScheme),
-                // No ring: the chosen colour carries its check. Only the default colour, the page's own tone,
-                // keeps Material's 1 dp outline (outlineVariant, as an outlined card's), or it would vanish.
-                border = if (option == NoteColor.DEFAULT) {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                } else {
-                    null
-                },
-                modifier = Modifier
-                    .size(38.dp)
-                    .clickable { onSelect(option) },
-            ) {
-                if (chosen) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_check),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = androidx.compose.material3.LocalContentColor.current,
-                        )
-                    }
-                }
             }
         }
     }

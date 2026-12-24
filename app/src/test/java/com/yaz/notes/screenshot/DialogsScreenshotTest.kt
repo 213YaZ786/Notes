@@ -1,6 +1,19 @@
 package com.yaz.notes.screenshot
 
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import com.yaz.notes.ui.component.PageGutter
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
+import com.yaz.notes.model.NoteColor
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -33,7 +46,29 @@ import org.robolectric.annotation.GraphicsMode
 class DialogsScreenshotTest : ScreenshotBase() {
 
     @Test
-    fun colour() = captureAll("dialog_colour", window = true) { ColorDialog(onDismiss = {}, onPick = {}) }
+    fun colour() = captureAll("dialog_colour", window = true) { ColorDialog(selected = null, onDismiss = {}, onPick = {}) }
+
+    // A note's own colour chosen: its check, as colour() above, from Frontr's PostMenuScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostMenuScreenshotTest.kt#PostMenuScreenshotTest
+    // not ported: PostMenuScreenshotTest (the class above is this file's port)
+    @Test
+    fun colourChosen() = captureAll("dialog_colour_chosen", window = true) {
+        ColorDialog(selected = NoteColor.MINT, onDismiss = {}, onPick = {})
+    }
+
+    // Each colour a radio button with its name, the note's own selected and no other. As Compose's tests read a
+    // selectable node (https://developer.android.com/develop/ui/compose/testing/apis).
+    @Test
+    fun coloursAreNamedAndTheChosenOneSelected() {
+        compose.activity.setContent { ColorDialog(selected = NoteColor.MINT, onDismiss = {}, onPick = {}) }
+        compose.waitForIdle()
+        val names = listOf("No colour", "Coral", "Orange", "Sand", "Storm", "Fog", "Sage", "Mint", "Dusk", "Flower", "Blossom", "Clay")
+        for (name in names) {
+            val node = compose.onNodeWithContentDescription(name)
+            node.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            if (name == "Mint") node.assertIsSelected() else node.assertIsNotSelected()
+        }
+    }
 
     // Shelf's labels, one long and one in Arabic, the note's own ticked.
     @Test
@@ -105,11 +140,14 @@ class DialogsScreenshotTest : ScreenshotBase() {
         interact = { compose.onNodeWithText("Recording, 1 min 5 s").performClick() },
         window = true,
     ) {
-        AttachmentStrip(
-            attachments = listOf(
-                Attachment(id = 1, kind = AttachmentKind.AUDIO, fileName = "rec", mimeType = "audio/mp4", durationMs = 65_000),
-            ),
-            onRemove = {},
-        )
+        // At the page's gutter, as the editor's column holds it.
+        Box(Modifier.padding(horizontal = PageGutter)) {
+            AttachmentStrip(
+                attachments = listOf(
+                    Attachment(id = 1, kind = AttachmentKind.AUDIO, fileName = "rec", mimeType = "audio/mp4", durationMs = 65_000),
+                ),
+                onRemove = {},
+            )
+        }
     }
 }

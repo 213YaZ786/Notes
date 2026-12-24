@@ -40,6 +40,10 @@ class SettingsRepository(database: NotesDatabase) {
 
     suspend fun setTextScale(scale: Float) = put(SettingsCodec.encodeTextScale(scale))
 
+    // Left-handed, a switch of Appearance written as setPureBlack's:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setPureBlack
+    suspend fun setLeftHanded(enabled: Boolean) = put(SettingsCodec.encodeLeftHanded(enabled))
+
     suspend fun setDockOrder(order: List<DockItem>) = put(SettingsCodec.encodeDockOrder(order))
 
     /**

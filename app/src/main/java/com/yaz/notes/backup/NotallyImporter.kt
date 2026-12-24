@@ -94,6 +94,15 @@ class NotallyImporter(
             SQLiteDatabase.OPEN_READONLY,
         )
         sqlite.use { source ->
+            // A database anyone may have written, before any query: SQLite's precautions for untrusted files.
+            // https://sqlite.org/security.html (section 1.2, Untrusted SQLite Database Files)
+            // A pragma that answers with a row needs rawQuery, and runs when its cursor is read.
+            listOf("PRAGMA trusted_schema=OFF", "PRAGMA cell_size_check=ON", "PRAGMA mmap_size=0").forEach { pragma ->
+                source.rawQuery(pragma, null).use { it.moveToFirst() }
+            }
+            source.rawQuery("PRAGMA quick_check", null).use { cursor ->
+                require(cursor.moveToFirst() && cursor.getString(0) == "ok") { "the Notally database is damaged" }
+            }
             source.rawQuery("SELECT value FROM Label", null).use { cursor ->
                 while (cursor.moveToNext()) {
                     val label = cursor.getString(0)

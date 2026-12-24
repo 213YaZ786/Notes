@@ -3,6 +3,7 @@ package com.yaz.notes.crypto
 import android.content.Context
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -53,13 +54,61 @@ class AttachmentStore(context: Context) {
 
     fun names(): List<String> = directory.listFiles()?.map { it.name } ?: emptyList()
 
-    /** Whole file in memory. For images and small files only. */
-    suspend fun read(name: String): ByteArray = withContext(Dispatchers.IO) {
-        val output = ByteArrayOutputStream()
+    /**
+     * The length of [name]'s clear content, told by the sealed file's length without reading it: Tink's plaintext
+     * size, on FileCrypto's layout (a header, then a length and a tag around each segment).
+     * https://raw.githubusercontent.com/tink-crypto/tink-java/main/src/main/java/com/google/crypto/tink/subtle/StreamingAeadSeekableDecryptingChannel.java#L80-L102
+     * (Apache-2.0, Google)
+     * not ported: lastCiphertextSegmentSize, firstSegmentOffset (platform: no seeking here)
+     */
+    fun plaintextSize(name: String): Long {
+        val ciphertextChannelSize = File(directory, name).length()
+        val ciphertextOffset = FileCrypto.MAGIC.length + FileCrypto.PREFIX_SIZE
+        val ciphertextOverhead = Int.SIZE_BYTES + FileCrypto.TAG_BITS / Byte.SIZE_BITS
+        val ciphertextSegmentSize = FileCrypto.CHUNK_SIZE + ciphertextOverhead
+        val fullSegments = (ciphertextChannelSize - ciphertextOffset) / ciphertextSegmentSize
+        val remainder = (ciphertextChannelSize - ciphertextOffset) % ciphertextSegmentSize
+        val numberOfSegments = if (remainder > 0) fullSegments + 1 else fullSegments
+        val overhead = numberOfSegments * ciphertextOverhead + ciphertextOffset
+        if (overhead > ciphertextChannelSize) throw IOException("Ciphertext is too short")
+        return ciphertextChannelSize - overhead
+    }
+
+    /**
+     * Whole file in memory. For images and small files only: past [threshold] bytes it is refused before it is read,
+     * and the copy is bounded too.
+     */
+    suspend fun read(name: String, threshold: Int = MAX_READ): ByteArray = withContext(Dispatchers.IO) {
+        if (plaintextSize(name) > threshold) throw IOException("a file past $threshold bytes is not read into memory")
+        val output = ThresholdingOutputStream(threshold)
         File(directory, name).inputStream().use { input ->
             FileCrypto.decrypt(KeyVault.mediaKey(appContext), input, output)
         }
         output.toByteArray()
+    }
+
+    /**
+     * Apache Commons IO's ThresholdingOutputStream, its threshold reached throwing: nothing grows past it.
+     * https://raw.githubusercontent.com/apache/commons-io/master/src/main/java/org/apache/commons/io/output/ThresholdingOutputStream.java#L104-L124
+     * https://raw.githubusercontent.com/apache/commons-io/master/src/main/java/org/apache/commons/io/output/ThresholdingOutputStream.java#L260-L278
+     * (Apache-2.0, The Apache Software Foundation)
+     * not ported: thresholdExceeded (platform: the first excess throws)
+     * not ported: getStream (platform: ByteArrayOutputStream is it)
+     */
+    private class ThresholdingOutputStream(private val threshold: Int) : ByteArrayOutputStream() {
+        private var written = 0L
+
+        private fun checkThreshold(count: Int) {
+            if (written + count > threshold) thresholdReached()
+        }
+
+        private fun thresholdReached(): Nothing = throw IOException("a file past $threshold bytes")
+
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            checkThreshold(len)
+            super.write(b, off, len)
+            written += len
+        }
     }
 
     /**
@@ -109,5 +158,10 @@ class AttachmentStore(context: Context) {
     /** Clear text copies never outlive a session. */
     suspend fun clearCache(): Unit = withContext(Dispatchers.IO) {
         cache.listFiles()?.forEach { it.delete() }
+    }
+
+    companion object {
+        /** The isolated decoder reads no more than this (DecoderService's MAX_INPUT), so nothing larger is a picture. */
+        const val MAX_READ = 40 * 1024 * 1024
     }
 }

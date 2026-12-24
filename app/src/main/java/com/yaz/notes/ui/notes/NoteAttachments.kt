@@ -11,12 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,7 +41,7 @@ import com.yaz.notes.ui.media.ImageLoader
 
 /** One decrypted picture, scaled for the space it is going into. */
 @Composable
-fun AttachmentImage(name: String, targetPx: Int, modifier: Modifier = Modifier) {
+fun AttachmentImage(name: String, targetPx: Int, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, key1 = name, key2 = targetPx) {
         value = ImageLoader.load(context, AppGraph.attachments, name, targetPx)
@@ -56,8 +55,10 @@ fun AttachmentImage(name: String, targetPx: Int, modifier: Modifier = Modifier) 
             Image(
                 bitmap = picture.asImageBitmap(),
                 contentDescription = stringResource(R.string.attachment_image),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
+                contentScale = contentScale,
+                // Cropped, it fills the place given; whole, it takes the width and the height its shape asks, within
+                // what the place allows.
+                modifier = if (contentScale == ContentScale.Crop) Modifier.fillMaxSize() else Modifier.fillMaxWidth(),
             )
         }
     }
@@ -74,7 +75,6 @@ fun AttachmentStrip(
     var opened by remember { mutableStateOf<Attachment?>(null) }
     LazyRow(
         modifier = modifier.fillMaxWidth().padding(vertical = 8.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items(attachments, key = { it.id }) { attachment ->
@@ -84,7 +84,7 @@ fun AttachmentStrip(
                     targetPx = 320,
                     modifier = Modifier
                         .size(112.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(MaterialTheme.shapes.medium)
                         .clickable { opened = attachment },
                 )
                 else -> OtherFile(attachment = attachment, onClick = { opened = attachment })
@@ -102,14 +102,15 @@ fun AttachmentStrip(
                     AttachmentImage(
                         name = current.fileName,
                         targetPx = 1280,
-                        modifier = Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(12.dp)),
+                        modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium),
+                        contentScale = ContentScale.Fit,
                     )
                 } else {
                     Text(stringResource(R.string.attachment_no_player))
                 }
             },
-            // The kit's buttons: Remove an outlined BoldButton (it takes the picture away, so it is not filled), Close
-            // a QuietButton, as Frontr's FolderDialog closes.
+            // The kit's buttons: Remove an outlined BoldButton in the error colour (it takes the picture away, so it
+            // is not filled), Close a QuietButton, as Frontr's FolderDialog closes.
             confirmButton = {
                 BoldButton(
                     onClick = {
@@ -117,7 +118,7 @@ fun AttachmentStrip(
                         opened = null
                     },
                 ) {
-                    Text(stringResource(R.string.attachment_remove))
+                    Text(stringResource(R.string.attachment_remove), color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
@@ -131,8 +132,8 @@ fun AttachmentStrip(
 private fun OtherFile(attachment: Attachment, onClick: () -> Unit) {
     Row(
         modifier = Modifier
-            .size(width = 160.dp, height = 112.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .sizeIn(minWidth = 160.dp, minHeight = 112.dp, maxWidth = 280.dp)
+            .clip(MaterialTheme.shapes.medium)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .clickable(onClick = onClick)
             .padding(12.dp),
