@@ -42,6 +42,12 @@ data class AppSettings(
     val textScale: Float = 1f,
     /** The buttons of the docks and the top row laid from the other end, never a gesture nor a text. */
     val leftHanded: Boolean = false,
+    /** The order of the wall's notes, the pinned ones first in every order. */
+    val notesSort: NotesSort = NotesSort(),
+    // NotallyX's preference, here 30 days as before it was chosen, 0 never:
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotallyXPreferences.kt#autoRemoveDeletedNotesAfterDays
+    /** The days the trash keeps a note, one of SettingsCodec.TRASH_DELAYS, 0 for ever. */
+    val autoRemoveDeletedNotesAfterDays: Int = NoteRules.TRASH_DAYS,
 )
 
 /**
@@ -60,6 +66,12 @@ object SettingsCodec {
     const val PURE_BLACK = "look.pureBlack"
     const val TEXT_SCALE = "look.textScale"
     const val LEFT_HANDED = "look.leftHanded"
+    const val NOTES_SORTING = "notes.sorting"
+    const val NOTES_SORTING_DIRECTION = "notes.sortingDirection"
+    const val AUTO_REMOVE_DELETED_NOTES = "notes.autoRemoveDeletedNotesAfterDays"
+
+    /** The delays offered, 0 for never. */
+    val TRASH_DELAYS = listOf(7, NoteRules.TRASH_DAYS, 90, 0)
 
     /**
      * When the app was last put away, on the clock that counts since the
@@ -90,8 +102,37 @@ object SettingsCodec {
             pureBlack = rows[PURE_BLACK] == "true",
             textScale = decodeTextScale(rows[TEXT_SCALE]),
             leftHanded = rows[LEFT_HANDED] == "true",
+            notesSort = decodeNotesSort(rows[NOTES_SORTING], rows[NOTES_SORTING_DIRECTION]),
+            // An unknown or damaged value is 30 days, never shorter.
+            autoRemoveDeletedNotesAfterDays = rows[AUTO_REMOVE_DELETED_NOTES]?.toIntOrNull()
+                ?.takeIf { it in TRASH_DELAYS }
+                ?: defaults.autoRemoveDeletedNotesAfterDays,
         )
     }
+
+    /**
+     * NotallyX's two sorting rows read, each unknown value as the default.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotesSorting.kt#getValue
+     * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+     * not ported: put (in app/src/main/java/com/yaz/notes/data/SettingsRepository.kt#setNotesSort)
+     * not ported: value (platform: the row's text is read directly)
+     */
+    fun decodeNotesSort(sortedByName: String?, sortDirectionName: String?): NotesSort {
+        val defaultValue = NotesSort()
+        val sortedBy = sortedByName?.let { NotesSortBy.fromValue(it) } ?: defaultValue.sortedBy
+        val sortDirection =
+            SortDirection.entries.firstOrNull { it.name == sortDirectionName } ?: defaultValue.sortDirection
+        return NotesSort(sortedBy, sortDirection)
+    }
+
+    /**
+     * The two rows written, as NotallyX's put.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotesSorting.kt#put
+     */
+    fun encodeNotesSort(value: NotesSort): List<Pair<String, String>> = listOf(
+        NOTES_SORTING to value.sortedBy.value,
+        NOTES_SORTING_DIRECTION to value.sortDirection.name,
+    )
 
     /**
      * Forgiving on purpose. A name nobody knows is dropped, a repeat is

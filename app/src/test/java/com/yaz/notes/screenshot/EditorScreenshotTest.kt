@@ -12,11 +12,20 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isOff
 import androidx.compose.ui.test.isOn
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
+import com.yaz.notes.model.Note
+import com.yaz.notes.model.TextSpan
+import kotlinx.coroutines.runBlocking
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.notes.NotesSurface
 import com.yaz.notes.model.AppSettings
@@ -63,11 +72,129 @@ class EditorScreenshotTest : ScreenshotBase() {
         }
     }
 
+    // A new note filled by a share. As editor() above, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun shared() {
+        val shelf = Shelf.empty(compose.activity.applicationContext)
+        try {
+            val filled = {
+                compose.waitUntilAtLeastOneExists(hasText("Fig tree", substring = true), 10_000)
+            }
+            captureAll("editor_shared", interact = filled) {
+                NoteEditorScreen(
+                    noteId = 0L,
+                    newType = NoteType.NOTE,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                    shared = com.yaz.notes.core.SharedNote(
+                        title = "Pruning",
+                        text = "Fig tree in February, after the last frost.\nhttps://example.org/fig",
+                        images = emptyList(),
+                    ),
+                )
+            }
+        } finally {
+            shelf.close()
+        }
+    }
+
+    // Words typed, so Undo is lit and Redo dimmed, the clock stopped for the focused field's cursor. As styles()
+    // below, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun undo() {
+        val shelf = Shelf.full(compose.activity.applicationContext)
+        try {
+            val typed = {
+                compose.waitUntilAtLeastOneExists(hasText("Garden plan"), 10_000)
+                compose.mainClock.autoAdvance = false
+                val body = compose.onNode(hasSetTextAction() and hasText("Tomatoes along", substring = true))
+                body.performSemanticsAction(SemanticsActions.RequestFocus)
+                body.performTextInput("Spring ")
+                compose.mainClock.advanceTimeBy(500)
+            }
+            captureAll("editor_undo", interact = typed) {
+                NoteEditorScreen(
+                    noteId = shelf.colouredId,
+                    newType = NoteType.NOTE,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                )
+            }
+        } finally {
+            shelf.close()
+        }
+    }
+
+    // A link touched, its menu open in its own window. As more() above, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun link() {
+        val shelf = Shelf.empty(compose.activity.applicationContext)
+        try {
+            val id = runBlocking {
+                shelf.notes.importNote(
+                    Note(title = "Links", body = "example.org", spans = listOf(TextSpan(0, 11, link = true))),
+                )
+            }
+            val touched = {
+                compose.waitUntilAtLeastOneExists(hasText("Links"), 10_000)
+                compose.onNode(hasSetTextAction() and hasText("example.org"))
+                    .performTouchInput { click(Offset(48.dp.toPx(), 22.dp.toPx())) }
+                compose.waitForIdle()
+            }
+            captureAll("editor_link", interact = touched, window = true) {
+                NoteEditorScreen(
+                    noteId = id,
+                    newType = NoteType.NOTE,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                )
+            }
+        } finally {
+            shelf.close()
+        }
+    }
+
     @Test
     fun note() = editor("editor_note", "Garden plan", { it.colouredId }, NoteType.NOTE)
 
     @Test
     fun list() = editor("editor_list", "Groceries", { it.listId }, NoteType.LIST)
+
+    // Find open on the words a note was chosen with: a note, a list, nothing found. As note() above, from Frontr's
+    // PostCardScreenshotTest https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    private fun find(name: String, words: String, count: String, pick: (Shelf) -> Long, type: NoteType) {
+        val shelf = Shelf.full(compose.activity.applicationContext)
+        try {
+            val id = pick(shelf)
+            captureAll(name, interact = { compose.waitUntilAtLeastOneExists(hasText(count), 10_000) }) {
+                NoteEditorScreen(
+                    noteId = id,
+                    newType = type,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                    initialSearch = words,
+                )
+            }
+        } finally {
+            shelf.close()
+        }
+    }
+
+    @Test
+    fun findInNote() = find("editor_find", "in", "1/3", { it.colouredId }, NoteType.NOTE)
+
+    @Test
+    fun findInList() = find("editor_find_list", "o", "1/2", { it.listId }, NoteType.LIST)
+
+    @Test
+    fun findNothing() = find("editor_find_none", "zebra", "0", { it.colouredId }, NoteType.NOTE)
 
     // The dock's More open, in the menu's own window. As note() above, from Frontr's PostCardScreenshotTest
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
@@ -77,7 +204,10 @@ class EditorScreenshotTest : ScreenshotBase() {
         try {
             val interact = {
                 compose.waitUntilAtLeastOneExists(hasText("Garden plan"), 10_000)
-                compose.onNodeWithContentDescription("More").performClick()
+                // A wide window holds every action: no More there.
+                if (compose.onAllNodesWithContentDescription("More").fetchSemanticsNodes().isNotEmpty()) {
+                    compose.onNodeWithContentDescription("More").performClick()
+                }
                 compose.waitForIdle()
             }
             captureAll("editor_more", interact = interact, window = true) {

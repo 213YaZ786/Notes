@@ -26,6 +26,7 @@
     <string name="settings_lock_method_code">Code de l\'écran</string>
     <string name="settings_lock_method_none">Aucune empreinte ni visage sur ce téléphone</string>
     <string name="settings_lock_now">Verrouiller maintenant</string>
+    <string name="settings_notes">Notes</string>
 
     <string name="lock_locked">Verrouillé</string>
     <string name="lock_unlock">Déverrouiller</string>
@@ -141,6 +142,24 @@
     <string name="settings_left_handed">Gaucher</string>
     <string name="settings_left_handed_summary">Boutons à gauche</string>
     <string name="action_more">Plus</string>
+    <string name="action_undo">Annuler</string>
+    <string name="action_redo">Rétablir</string>
+    <string name="link_open">Ouvrir</string>
+    <string name="link_copy">Copier</string>
+    <string name="link_remove">Retirer le lien</string>
+    <string name="link_no_app">Aucune app ne peut l\'ouvrir</string>
+    <plurals name="deleted_selected_notes" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ImpliedQuantity">
+        <item quantity="one">Mise à la corbeille</item>
+        <item quantity="other">%d mises à la corbeille</item>
+    </plurals>
+    <plurals name="archived_selected_notes" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ImpliedQuantity">
+        <item quantity="one">Archivée</item>
+        <item quantity="other">%d archivées</item>
+    </plurals>
+    <plurals name="restored_selected_notes" xmlns:tools="http://schemas.android.com/tools" tools:ignore="ImpliedQuantity">
+        <item quantity="one">Remise</item>
+        <item quantity="other">%d remises</item>
+    </plurals>
     <string name="settings_troubleshooting">Dépannage</string>
     <string name="settings_glass_summary">Boutons et panneaux en verre liquide</string>
     <string name="settings_lock_name">Verrouillage</string>
@@ -157,4 +176,29 @@
     <string name="backup_working_short">En cours</string>
     <string name="settings_diagnostics_value">Journal d\'erreurs</string>
     <string name="settings_diagnostics_summary">Le journal des erreurs, sans le contenu des notes</string>
-</resources>
+    <string name="action_duplicate">Dupliquer</string>
+    <string name="copy_of">%1$s (copie)</string>
+    <string name="copy_untitled">Copie</string>
+    <string name="editor_menu_find">Trouver</string>
+    <string name="editor_menu_find_prev">Précédent</string>
+    <string name="editor_menu_find_next">Suivant</string>
+    <string name="notes_sorted_by">Trier les notes</string>
+    <string name="modified_date_descending">Dernière modification d\'abord</string>
+    <string name="modified_date_ascending">Plus ancienne modification d\'abord</string>
+    <string name="creation_date_descending">Note la plus récente d\'abord</string>
+    <string name="creation_date_ascending">Note la plus ancienne d\'abord</string>
+    <string name="title_ascending">Titre de A à Z</string>
+    <string name="title_descending">Titre de Z à A</string>
+    <string name="color">Couleur</string>
+    <string name="share_too_long">Trop long, la fin a été laissée</string>
+    <string name="share_too_many_pictures">Seules %d images gardées</string>
+    <string name="share_nothing">Rien à ajouter</string>
+    <plurals name="days">
+        <item quantity="one">Après %d jour</item>
+        <item quantity="other">Après %d jours</item>
+    </plurals>
+    <string name="off">Jamais</string>
+    <plurals name="trash_deleted_after">
+        <item quantity="one">Supprimée après %d jour</item>
+        <item quantity="other">Supprimées après %d jours</item>
+    </plurals></resources>

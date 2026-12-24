@@ -77,6 +77,32 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!--
+              A text or pictures shared to Notes (core/SharedNote.kt), NotallyX's SEND filters narrowed to what a
+              note takes:
+              https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/AndroidManifest.xml
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="text/markdown" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <!--
+              The icon's New note and New list. No filter needed for them: the launcher starts a shortcut as this
+              app's own uid (AOSP's LauncherAppsService#startShortcutIntentsAsPublisher, startActivitiesAsPackage),
+              and SaferIntentUtils checks no intent of the same app.
+              https://developer.android.com/develop/ui/views/launch/shortcuts/creating-shortcuts
+            -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- Pictures from outside decoded where they can reach nothing (Modules kit safemedia). -->

@@ -26,7 +26,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * Settings' Security on a phone with and without a screen lock (requests.md point 26), the real SettingsScreen. The
+ * Settings' Security on a phone with and without a screen lock, the real SettingsScreen. The
  * lock is set as Robolectric's own test of isDeviceSecure sets it,
  * https://raw.githubusercontent.com/robolectric/robolectric/master/robolectric/src/test/java/org/robolectric/shadows/ShadowKeyguardManagerTest.java#isDeviceSecure
  * and the screen set up and its section opened by a tap as SettingsBothWaysTest does, from Frontr's

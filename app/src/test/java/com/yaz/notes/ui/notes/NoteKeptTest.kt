@@ -44,10 +44,16 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.notes.AppGraph
 import com.yaz.notes.MainActivity
 import com.yaz.notes.NotesSurface
+import com.yaz.notes.core.SharedNote
+import java.io.FilterInputStream
+import java.time.Duration
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import com.yaz.notes.data.NoteRepository
 import com.yaz.notes.data.SettingsRepository
 import com.yaz.notes.data.db.NotesDatabase
 import com.yaz.notes.model.AppSettings
+import com.yaz.notes.model.Folder
 import com.yaz.notes.model.Note
 import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.model.NoteType
@@ -195,12 +201,10 @@ class NoteKeptTest {
         settle()
     }
 
-    // The field's own undo, on the state the open editor holds (the owner of the pending write). Not Ctrl+Z as
-    // androidx's TextFieldKeyEventTest presses it: Robolectric's key map gives the chord a letter, which is typed.
-    @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+    // The note's own undo, on the state the open editor holds (the owner of the pending write).
     private fun undo() {
         val owner = AppGraph::class.java.getDeclaredField("pendingOwner").apply { isAccessible = true }.get(AppGraph)
-        compose.runOnUiThread { (owner as NoteEditorState).bodyState.undoState.undo() }
+        compose.runOnUiThread { (owner as NoteEditorState).undo() }
         compose.waitForIdle()
     }
 
@@ -307,6 +311,244 @@ class NoteKeptTest {
         field(2).performTextReplacement("Held and saved")
         pause()
         assertEquals(listOf("Held and saved"), stored().map { it.title })
+    }
+
+    // A picture whose provider does not answer until released. These tests are built as
+    // aPictureAddedDuringAnAutosaveMakesOneNoteAndOneFile below, on the class's source, Anki's editor test:
+    // https://raw.githubusercontent.com/ankidroid/Anki-Android/main/AnkiDroid/src/test/java/com/ichi2/anki/NoteEditorTest.kt
+    private class Slow(private val scope: CoroutineScope, val state: NoteEditorState, val media: File) {
+        val release = CountDownLatch(1)
+
+        fun end() {
+            release.countDown()
+            KeyVault.forgetCache()
+        }
+    }
+
+    private fun slow(): Slow {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val key = KeyVault::class.java.getDeclaredField("mediaCache").apply { isAccessible = true }
+        key.set(if (Modifier.isStatic(key.modifiers)) null else KeyVault, ByteArray(32) { (it * 7 + 3).toByte() })
+        val media = File(application.filesDir, "media").apply { deleteRecursively() }
+        val scope = CoroutineScope(Dispatchers.Main)
+        val state = NoteEditorState(0L, NoteType.NOTE, notes, AttachmentStore(application), scope, application)
+        return Slow(scope, state, media)
+    }
+
+    /** A PNG's signature, then [size] bytes, read once [release] is counted down. */
+    private fun picture(name: String, size: Int, release: CountDownLatch? = null): Uri {
+        val application = ApplicationProvider.getApplicationContext<Application>()
+        val uri = Uri.parse("content://pictures/$name")
+        val bytes = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10) + ByteArray(size)
+        shadowOf(application.contentResolver).registerInputStreamSupplier(uri) {
+            object : FilterInputStream(ByteArrayInputStream(bytes)) {
+                override fun read(b: ByteArray, off: Int, len: Int): Int {
+                    release?.await(20, TimeUnit.SECONDS)
+                    return super.read(b, off, len)
+                }
+            }
+        }
+        return uri
+    }
+
+    /** The main looper and the other threads run until [done], five seconds at most. */
+    private fun until(done: () -> Boolean): Boolean {
+        repeat(1000) {
+            shadowOf(Looper.getMainLooper()).idle()
+            if (done()) return true
+            Thread.sleep(5)
+        }
+        return done()
+    }
+
+    private fun pictures(): Int = stored().singleOrNull()?.attachments?.size ?: 0
+
+    @Test
+    fun textTypedWhileAPictureIsReadIsSaved() {
+        val slow = slow()
+        try {
+            slow.state.addPicture(picture("slow", 64, slow.release))
+            until { false }
+            slow.state.title = "Typed meanwhile"
+            CoroutineScope(Dispatchers.Main).launch { slow.state.store(slow.state.current()) }
+            assertTrue(until { stored().singleOrNull()?.title == "Typed meanwhile" })
+            slow.release.countDown()
+            assertTrue(until { pictures() == 1 })
+        } finally {
+            slow.end()
+        }
+    }
+
+    @Test
+    fun backClosesAtOnceThenThePictureIsInTheNote() {
+        val slow = slow()
+        try {
+            slow.state.title = "Left at once"
+            slow.state.addPicture(picture("slow", 64, slow.release))
+            slow.state.leave()
+            assertTrue(until { slow.state.closed })
+            assertEquals("Left at once", stored().single().title)
+            assertEquals(0, pictures())
+            slow.release.countDown()
+            assertTrue(until { pictures() == 1 })
+            assertEquals(1, slow.media.listFiles().orEmpty().size)
+        } finally {
+            slow.end()
+        }
+    }
+
+    @Test
+    fun aSharedPictureAloneThenBackMakesOneNoteWithIt() {
+        val slow = slow()
+        try {
+            slow.state.handleSharedNote(SharedNote("", "", listOf(picture("shared", 64, slow.release))))
+            slow.state.leave()
+            until { false }
+            assertFalse(slow.state.closed)
+            slow.release.countDown()
+            assertTrue(until { slow.state.closed })
+            assertEquals(1, pictures())
+            assertEquals(1, stored().size)
+            assertEquals(1, slow.media.listFiles().orEmpty().size)
+        } finally {
+            slow.end()
+        }
+    }
+
+    // Android takes a share's read permission back with the activity, so the page stays until the pictures are read.
+    // Built as the tests above, on the class's source, Anki's editor test:
+    // https://raw.githubusercontent.com/ankidroid/Anki-Android/main/AnkiDroid/src/test/java/com/ichi2/anki/NoteEditorTest.kt
+    @Test
+    fun backOnASharedNoteClosesAfterItsLastPicture() {
+        val slow = slow()
+        val releases = List(3) { CountDownLatch(1) }
+        try {
+            val uris = releases.mapIndexed { index, release -> picture("shared$index", 100 * (index + 1), release) }
+            slow.state.handleSharedNote(SharedNote("Three", "", uris))
+            slow.state.leave()
+            assertTrue(until { stored().singleOrNull()?.title == "Three" })
+            slow.state.leave()
+            for (release in releases) {
+                until { false }
+                assertFalse(slow.state.closed)
+                release.countDown()
+            }
+            assertTrue(until { slow.state.closed })
+            assertEquals(3, pictures())
+        } finally {
+            releases.forEach { it.countDown() }
+            slow.end()
+        }
+    }
+
+    // As above, on the class's source, Anki's editor test:
+    // https://raw.githubusercontent.com/ankidroid/Anki-Android/main/AnkiDroid/src/test/java/com/ichi2/anki/NoteEditorTest.kt
+    @Test
+    fun aShareThatNeverAnswersClosesAfterTenSecondsWithItsTextSaved() {
+        val slow = slow()
+        try {
+            slow.state.handleSharedNote(SharedNote("Silent", "Kept", listOf(picture("silent", 64, slow.release))))
+            slow.state.leave()
+            assertTrue(until { stored().singleOrNull()?.body == "Kept" })
+            // The save's return reaches the page, whose ten seconds start, before the clock moves.
+            until { false }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(9))
+            assertFalse(slow.state.closed)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+            assertTrue(until { slow.state.closed })
+        } finally {
+            slow.end()
+        }
+    }
+
+    // The page is not left while it waits. As above, on the class's source, Anki's editor test:
+    // https://raw.githubusercontent.com/ankidroid/Anki-Android/main/AnkiDroid/src/test/java/com/ichi2/anki/NoteEditorTest.kt
+    @Test
+    fun textTypedWhileASharedNoteWaitsIsKept() {
+        val slow = slow()
+        try {
+            slow.state.handleSharedNote(SharedNote("Shared", "", listOf(picture("slow", 64, slow.release))))
+            slow.state.leave()
+            assertTrue(until { stored().singleOrNull()?.title == "Shared" })
+            until { false }
+            slow.state.title = "Typed while waiting"
+            slow.release.countDown()
+            assertTrue(until { slow.state.closed })
+            assertEquals("Typed while waiting", stored().single().title)
+            assertEquals(1, pictures())
+        } finally {
+            slow.end()
+        }
+    }
+
+    // As above, on the class's source, Anki's editor test:
+    // https://raw.githubusercontent.com/ankidroid/Anki-Android/main/AnkiDroid/src/test/java/com/ichi2/anki/NoteEditorTest.kt
+    @Test
+    fun aSharedNoteTrashedAtOnceIsInTheTrashWithItsPicture() {
+        val slow = slow()
+        try {
+            slow.state.handleSharedNote(SharedNote("", "", listOf(picture("shared", 64, slow.release))))
+            slow.state.trash()
+            until { false }
+            slow.release.countDown()
+            assertTrue(until { slow.state.closed })
+            assertEquals(Folder.DELETED, stored().single().folder)
+            assertEquals(1, pictures())
+            assertEquals(1, slow.media.listFiles().orEmpty().size)
+        } finally {
+            slow.end()
+        }
+    }
+
+    @Test
+    fun trashedBeforeItWasWrittenThereIsNoNoteAndNoFile() {
+        val slow = slow()
+        try {
+            slow.state.addPicture(picture("slow", 64, slow.release))
+            until { false }
+            slow.state.trash()
+            assertTrue(until { slow.state.closed })
+            slow.release.countDown()
+            until { false }
+            assertEquals(0, stored().size)
+            assertEquals(0, slow.media.listFiles().orEmpty().size)
+        } finally {
+            slow.end()
+        }
+    }
+
+    @Test
+    fun aNoteGivenUpKeepsNoFile() {
+        val slow = slow()
+        try {
+            slow.state.addPicture(picture("slow", 64, slow.release))
+            until { false }
+            slow.state.giveUp()
+            slow.release.countDown()
+            until { false }
+            assertEquals(0, stored().size)
+            assertEquals(0, slow.media.listFiles().orEmpty().size)
+        } finally {
+            slow.end()
+        }
+    }
+
+    @Test
+    fun threePicturesKeepTheirOrder() {
+        val slow = slow()
+        try {
+            slow.state.addPicture(picture("first", 100, slow.release))
+            slow.state.addPicture(picture("second", 200))
+            slow.state.addPicture(picture("third", 300))
+            until { false }
+            assertEquals(0, pictures())
+            slow.release.countDown()
+            assertTrue(until { pictures() == 3 })
+            val sizes = stored().single().attachments.map { it.sizeBytes }
+            assertEquals(sizes.sorted(), sizes)
+        } finally {
+            slow.end()
+        }
     }
 
     @Test

@@ -9,6 +9,26 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
+import com.yaz.notes.model.FtsQuery
+import com.yaz.notes.ui.component.FloatingSurface
+import com.yaz.notes.ui.component.LocalLeftHanded
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
@@ -51,6 +71,9 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,7 +82,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.foundation.layout.absoluteOffset
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.AbsoluteAlignment
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.IntOffset
+import com.yaz.notes.model.Folder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -85,6 +122,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.yaz.notes.AppGraph
+import com.yaz.notes.core.SharedNote
 import com.yaz.notes.R
 import com.yaz.notes.model.Attachment
 import com.yaz.notes.model.ListItem
@@ -126,6 +164,14 @@ fun NoteEditorScreen(
     onClose: () -> Unit,
     // Where the note comes from: the app's encrypted database; a screenshot test hands in one over fixed notes.
     repository: com.yaz.notes.data.NoteRepository = AppGraph.notes,
+    // Where Archive and Trash leave their Undo, shown by the wall.
+    moves: NoteMoves = retain { NoteMoves(AppGraph.appScope) },
+    // The words of the wall's search this note was opened from: Find opens on them, without the keyboard, as
+    // NotallyX's EXTRA_INITIAL_SEARCH_QUERY.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditActivity.kt#L260-L270
+    initialSearch: String = "",
+    // What another app shared: the new note starts filled with it, once.
+    shared: SharedNote? = null,
 ) {
     // The identifier is saved: a process killed under the screen reads the note again from it, never from 0 when an
     // identifier was given. Everything else about the note is retained, and is the state's: the body below reads it
@@ -134,6 +180,7 @@ fun NoteEditorScreen(
     val application = LocalContext.current.applicationContext
     val state = retain(noteId, newType, repository) {
         NoteEditorState(savedId, newType, repository, AttachmentStore(application), AppGraph.appScope, application)
+            .also { made -> if (savedId == 0L && shared != null) made.handleSharedNote(shared) }
     }
     with(state) {
         var picking by rememberSaveable { mutableStateOf(false) }
@@ -147,6 +194,8 @@ fun NoteEditorScreen(
             var lastSelection = bodyState.selection
             snapshotFlow { bodyState.text to bodyState.selection }.collect { (text, selection) ->
                 if (selection != lastSelection && text.contentEquals(lastText)) pending = -1
+                // The field's own undo is kept empty: the note's history is the only one.
+                bodyState.undoState.clearHistory()
                 lastText = text
                 lastSelection = selection
             }
@@ -154,7 +203,19 @@ fun NoteEditorScreen(
         // The locale read from LocalConfiguration, as the Compose platform locals do (https://github.com/androidx/androidx/blob/androidx-main/compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/platform/AndroidCompositionLocals.android.kt).
         val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
 
-        LaunchedEffect(state) { state.load() }
+        // Once: a pane closed stays closed after a turn of the screen.
+        var opened by rememberSaveable(noteId) { mutableStateOf(false) }
+        LaunchedEffect(state) {
+            state.load()
+            if (!opened && initialSearch.isNotBlank()) state.startSearch(initialSearch)
+            opened = true
+        }
+        // The words or the note changed: what is found is read again, the last change winning.
+        LaunchedEffect(state, loaded, searching) {
+            if (!loaded || !searching) return@LaunchedEffect
+            snapshotFlow { searchQuery to Triple(title, bodyState.text.toString(), items.toList()) }
+                .collectLatest { updateSearchResults(it.first) }
+        }
         LaunchedEffect(state) { snapshotFlow { state.savedId }.collect { savedId = it } }
         val close by rememberUpdatedState(onClose)
         LaunchedEffect(state, state.closed) { if (state.closed) close() }
@@ -184,6 +245,13 @@ fun NoteEditorScreen(
             AppGraph.onPendingWrite(state) { store(current()) }
             onDispose { AppGraph.onPendingWrite(state, null) }
         }
+        // A share opens a second screen of the app: the one brought back to the front takes the pending write again.
+        // Compose's LifecycleResumeEffect, called as it is:
+        // https://developer.android.com/topic/libraries/architecture/compose
+        androidx.lifecycle.compose.LifecycleResumeEffect(state) {
+            AppGraph.onPendingWrite(state) { state.store(state.current()) }
+            onPauseOrDispose {}
+        }
 
         val picker = rememberLauncherForActivityResult(
             ActivityResultContracts.PickVisualMedia(),
@@ -209,7 +277,18 @@ fun NoteEditorScreen(
         val exit = shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec<IntSize>()) + fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec<Float>())
 
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
+            // Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y go to the note's history before any field: a field's own undo would
+            // put its words back without their styles.
+            modifier = Modifier.fillMaxSize().onPreviewKeyEvent { event ->
+                if (!event.isCtrlPressed || (event.key != Key.Z && event.key != Key.Y)) {
+                    false
+                } else {
+                    if (event.type == KeyEventType.KeyDown) {
+                        if (event.key == Key.Y || event.isShiftPressed) state.redo() else state.undo()
+                    }
+                    true
+                }
+            },
             // The page behind is plain. The note's colour belongs to the zones,
             // the way it belongs to a card on the wall rather than to the wall.
             containerColor = Color.Transparent,
@@ -291,6 +370,9 @@ fun NoteEditorScreen(
                             StyledEditorField(
                                 state = bodyState,
                                 spans = { spans },
+                                highlightedSpans = { searchResults.filter { it.first == FIELD_BODY }.map { it.second to it.third } },
+                                selectedIndex = { resultPos - searchResults.indexOfFirst { it.first == FIELD_BODY } },
+                                resultStep = resultStep,
                                 inputTransformation = state.spansFollowText,
                                 placeholder = stringResource(R.string.editor_body),
                                 // The user's text reads by its own first strong letter.
@@ -298,13 +380,22 @@ fun NoteEditorScreen(
                                 style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
                                 // The whole width: the styles left for the dock's Aa.
                                 modifier = Modifier.fillMaxSize(),
+                                removeLink = { run ->
+                                    changeStyles(clearFormatting(spans, bodyState.text.length, run.first, run.last + 1, NoteStyle.LINK))
+                                },
                             )
                         }
                         NoteType.LIST -> EditorZone(
                             color = background,
                             modifier = Modifier.fillMaxSize(),
                         ) {
-                            Checklist(items = items, modifier = Modifier.fillMaxSize())
+                            Checklist(
+                                items = lines,
+                                searchResults = searchResults,
+                                selected = searchResults.getOrNull(resultPos),
+                                resultStep = resultStep,
+                                modifier = Modifier.fillMaxSize(),
+                            )
                         }
                     }
                 }
@@ -356,13 +447,7 @@ fun NoteEditorScreen(
                                     }
                                     pending = base xor kind.bit
                                 } else {
-                                    spans = TextSpans.toggle(
-                                        spans,
-                                        bodyState.text.length,
-                                        at.start,
-                                        at.end,
-                                        kind,
-                                    )
+                                    changeStyles(TextSpans.toggle(spans, bodyState.text.length, at.start, at.end, kind))
                                 }
                             },
                             // TextFormattingAdapter's clearFormat: every style off the selection, then the toggles read
@@ -374,7 +459,7 @@ fun NoteEditorScreen(
                                 if (at.collapsed) {
                                     pending = 0
                                 } else {
-                                    spans = clearFormatting(spans, bodyState.text.length, at.start, at.end)
+                                    changeStyles(clearFormatting(spans, bodyState.text.length, at.start, at.end))
                                 }
                             },
                         )
@@ -383,7 +468,7 @@ fun NoteEditorScreen(
                 EditorZone(background) {
                     EditorField(
                         value = title,
-                        onValueChange = { title = it },
+                        onValueChange = { changeText(FIELD_TITLE, it) },
                         placeholder = stringResource(R.string.editor_title),
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.SemiBold,
@@ -392,23 +477,44 @@ fun NoteEditorScreen(
                         ),
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                         minHeight = 40.dp,
+                        newOccurrences = searchResults.filter { it.first == FIELD_TITLE }.map { it.second to it.third },
+                        selectedIndex = resultPos - searchResults.indexOfFirst { it.first == FIELD_TITLE },
                     )
                 }
-                EditorDock(
-                    pinned = pinned,
-                    stylesOpen = if (type == NoteType.NOTE) showStyles else null,
-                    onStyles = { showStyles = !showStyles },
-                    onPin = { pinned = !pinned },
-                    onImage = {
-                        picker.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                // Find takes the dock's place, the same slot and the same crossfade as the wall's dock and
+                // selection bar.
+                Crossfade(searching, animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { finding ->
+                    if (finding) {
+                        SearchPanel(
+                            searchState = state,
+                            onFindTextChanged = state::changeSearch,
+                            onCloseSearchClicked = state::endSearch,
+                            onPreviousMatchClicked = state::previousResult,
+                            onNextMatchClicked = state::nextResult,
                         )
-                    },
-                    onExport = { showExport = true },
-                    onColors = { picking = true },
-                    onArchive = state::archive,
-                    onTrash = state::trash,
-                )
+                    } else {
+                        EditorDock(
+                            pinned = pinned,
+                            stylesOpen = if (type == NoteType.NOTE) showStyles else null,
+                            onStyles = { showStyles = !showStyles },
+                            onPin = { pinned = !pinned },
+                            onImage = {
+                                picker.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
+                            },
+                            onExport = { showExport = true },
+                            onFind = { state.startSearch() },
+                            onColors = { picking = true },
+                            onArchive = { state.archive { moves.offer(repository, listOf(it), Folder.ARCHIVED) } },
+                            onTrash = { state.trash { moves.offer(repository, listOf(it), Folder.DELETED) } },
+                            canUndo = state.changeHistory.canUndo,
+                            canRedo = state.changeHistory.canRedo,
+                            onUndo = state::undo,
+                            onRedo = state::redo,
+                        )
+                    }
+                }
             }
         }
 
@@ -430,8 +536,145 @@ fun NoteEditorScreen(
 }
 
 /**
+ * NotallyX's highlightSearchResults: every place [search] is found in the note's [texts], each as the text's position
+ * (title, body or line), its start and its end. When the whole of it is nowhere, each of its words is looked for.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditNoteActivity.kt#highlightSearchResults
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * not ported: clearHighlights, highlight, EnterBody (in app/src/main/java/com/yaz/notes/ui/notes/NoteCard.kt#highlight)
+ * not ported: searchResultIndices (platform: the list is returned)
+ */
+internal suspend fun highlightSearchResults(
+    search: String,
+    texts: List<Pair<Int, String>>,
+    wordStart: Boolean,
+): List<Triple<Int, Int, Int>> {
+    if (search.isEmpty()) {
+        return emptyList()
+    }
+    val occurrences = withContext(Dispatchers.Default) {
+        val keyword = search.trim()
+        val words = if (texts.any { it.second.findAllOccurrences(keyword, wordStart).isNotEmpty() }) {
+            listOf(keyword)
+        } else {
+            FtsQuery.splitIntoFtsTokens(keyword)
+        }
+        texts.flatMap { (position, text) ->
+            text.findAllOccurrences(words, wordStart).map { (startIdx, endIdx) -> Triple(position, startIdx, endIdx) }
+        }
+    }
+    return occurrences
+}
+
+/**
+ * NotallyX's selectSearchResult for a list: the line of the result shown brought into view.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditListActivity.kt#selectSearchResult
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * not ported: selectHighlight (in app/src/main/java/com/yaz/notes/ui/notes/NoteCard.kt#highlight)
+ * not ported: adapterChecked, CheckedListView (platform: one list here)
+ */
+private suspend fun selectSearchResult(mainListView: LazyListState, selectedItemPos: Int) {
+    if (selectedItemPos != -1) {
+        mainListView.scrollToItem(selectedItemPos)
+    }
+}
+
+/**
+ * Squircle CE's SearchPanel in the dock's place, with NotallyX's count between the field and the buttons: the field,
+ * then previous, next and close, on a second line when the field would be left no room, at a large text too. Back
+ * closes it first; previous and next are NotallyX's startSearch's.
+ * https://raw.githubusercontent.com/massivemadness/Squircle-CE/master/feature-editor/impl/src/main/kotlin/com/blacksquircle/ui/feature/editor/ui/editor/compose/SearchPanel.kt#SearchPanel
+ * (Apache-2.0, Squircle CE contributors)
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditActivity.kt#startSearch
+ * not ported: onReplaceTextChanged, onToggleReplaceClicked, onReplaceMatchClicked, onReplaceAllClicked (platform: find only, no replace)
+ * not ported: onRegexClicked, onMatchCaseClicked, onWordsOnlyClicked, FindMenu (platform: plain words, no menu)
+ */
+@Composable
+private fun SearchPanel(
+    searchState: NoteEditorState,
+    modifier: Modifier = Modifier,
+    onFindTextChanged: (String) -> Unit = {},
+    onCloseSearchClicked: () -> Unit = {},
+    onPreviousMatchClicked: () -> Unit = {},
+    onNextMatchClicked: () -> Unit = {},
+) {
+    val focusRequester = remember { FocusRequester() }
+    val amount = searchState.searchResults.size
+    val hasResults = amount > 0
+    val results = if (hasResults) "${searchState.resultPos + 1}/$amount" else "0"
+    val leftHanded = LocalLeftHanded.current
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth().padding(vertical = 10.dp),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        val field: @Composable (Modifier) -> Unit = { place ->
+            GlassSearchField(
+                value = searchState.searchQuery,
+                onValueChange = onFindTextChanged,
+                placeholder = stringResource(R.string.editor_menu_find),
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), contentDescription = null) },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onNextMatchClicked() }),
+                focusRequester = focusRequester,
+                modifier = place,
+            )
+        }
+        val buttons: @Composable () -> Unit = {
+            FloatingSurface {
+                Row(modifier = Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = results,
+                        style = MaterialTheme.typography.titleMedium,
+                        softWrap = false,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                    DockButton(
+                        icon = R.drawable.arrow_upward,
+                        label = R.string.editor_menu_find_prev,
+                        onClick = onPreviousMatchClicked,
+                        keepFocus = true,
+                        enabled = hasResults,
+                    )
+                    DockButton(
+                        icon = R.drawable.arrow_downward,
+                        label = R.string.editor_menu_find_next,
+                        onClick = onNextMatchClicked,
+                        keepFocus = true,
+                        enabled = hasResults,
+                    )
+                    DockButton(icon = R.drawable.ic_close, label = R.string.action_close, onClick = onCloseSearchClicked)
+                }
+            }
+        }
+
+        LaunchedEffect(searchState.askKeyboard) {
+            if (searchState.askKeyboard) {
+                focusRequester.requestFocus()
+                searchState.askKeyboard = false
+            }
+        }
+
+        if (maxWidth >= 480.dp * LocalDensity.current.fontScale) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (leftHanded) buttons()
+                field(Modifier.weight(1f))
+                if (!leftHanded) buttons()
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                field(Modifier.fillMaxWidth())
+                buttons()
+            }
+        }
+    }
+    BackHandler(enabled = searchState.searching) {
+        onCloseSearchClicked()
+    }
+}
+
+/**
  * The actions, in one pill at the bottom, the same shape as the dock on the
- * wall of notes: the four of every day, the rest behind More.
+ * wall of notes: Undo and Redo first, then what the width holds, the rest behind More.
  */
 // AppBarRow's samples: the actions that do not stay in the row are its last items.
 // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/samples/src/main/java/androidx/compose/material3/samples/AppBarSamples.kt#BottomAppBarWithOverflow
@@ -444,25 +687,30 @@ private fun EditorDock(
     onPin: () -> Unit,
     onImage: () -> Unit,
     onExport: () -> Unit,
+    onFind: () -> Unit,
     onColors: () -> Unit,
     onArchive: () -> Unit,
     onTrash: () -> Unit,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
 ) {
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        AppBarRow(
-            // Aa, when there is one, the picture, the colour, the pin, then More.
-            maxItemCount = if (stylesOpen == null) 4 else 5,
-            slot = dockSlot(maxWidth + PageGutter * 2),
-        ) {
+        AppBarRow(slot = dockSlot(maxWidth + PageGutter * 2)) {
+            // Undo and Redo take no focus, as Aa: the cursor stays where it is.
+            clickableItem(onUndo, R.drawable.ic_undo, R.string.action_undo, keepFocus = true, enabled = canUndo)
+            clickableItem(onRedo, R.drawable.ic_redo, R.string.action_redo, keepFocus = true, enabled = canRedo)
             // Aa takes no focus: a selection in the note stays as it is.
             if (stylesOpen != null) clickableItem(onStyles, R.drawable.ic_text_format, R.string.action_styles, checked = stylesOpen, keepFocus = true)
             clickableItem(onImage, R.drawable.ic_add, R.string.attachment_add)
             clickableItem(onColors, R.drawable.ic_palette, R.string.action_color)
             clickableItem(onPin, if (pinned) R.drawable.ic_pin else R.drawable.ic_pin_off, R.string.action_pin, checked = pinned)
             clickableItem(onExport, R.drawable.ic_export, R.string.action_export)
+            clickableItem(onFind, R.drawable.ic_search, R.string.editor_menu_find)
             clickableItem(onArchive, R.drawable.ic_archive, R.string.action_archive)
             clickableItem(onTrash, R.drawable.ic_delete, R.string.action_delete, danger = true)
         }
@@ -625,7 +873,45 @@ private fun StyledEditorField(
     placeholder: String,
     style: androidx.compose.ui.text.TextStyle,
     modifier: Modifier = Modifier,
+    removeLink: (IntRange) -> Unit = {},
+    // NotallyX's highlightedSpans and selectedIndex: the places found in this text and the one shown.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/misc/highlightableview/HighlightableEditText.kt#highlight
+    highlightedSpans: () -> List<Pair<Int, Int>> = { emptyList() },
+    selectedIndex: () -> Int = { -1 },
+    resultStep: Int = 0,
 ) {
+    // A word found on the theme's tertiary pair, the one shown stronger.
+    val nonSelectedColor by rememberUpdatedState(
+        SpanStyle(
+            background = MaterialTheme.colorScheme.tertiaryContainer,
+            color = MaterialTheme.colorScheme.onTertiaryContainer,
+        ),
+    )
+    val selectedColor by rememberUpdatedState(
+        SpanStyle(background = MaterialTheme.colorScheme.tertiary, color = MaterialTheme.colorScheme.onTertiary),
+    )
+    // A link touched: its characters and where the finger was, for the menu.
+    var touchedLink by remember { mutableStateOf<Pair<IntRange, Offset>?>(null) }
+    var expanded by remember { mutableStateOf(false) }
+    var layout by remember { mutableStateOf<(() -> TextLayoutResult?)?>(null) }
+    val scrollY = rememberScrollState()
+    var height by remember { mutableIntStateOf(0) }
+    // NotallyX's selectSearchResult: the body scrolls to the line of the result shown, also once the zone has
+    // changed height (the keyboard).
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditNoteActivity.kt#selectSearchResult
+    // not ported: unselectHighlight (platform: the transformation redraws all)
+    val resultPos = selectedIndex()
+    val searchResultIndices = highlightedSpans()
+    LaunchedEffect(resultPos, resultStep, searchResultIndices, height) {
+        searchResultIndices.getOrNull(resultPos)?.let { (startIdx, endIdx) ->
+            val layoutResult = snapshotFlow { layout?.invoke() }.first { it != null && it.layoutInput.text.length >= endIdx }
+            val selectedLineTop = layoutResult?.let {
+                val line = it.getLineForOffset(startIdx)
+                it.getLineTop(line)
+            }
+            selectedLineTop?.let { scrollY.scrollTo(it.toInt()) }
+        }
+    }
     // Links, text, cursor and placeholder take the zone's text colour (EditorZone), the one that stands out
     // from the note's ground.
     val font = androidx.compose.material3.LocalContentColor.current
@@ -648,11 +934,23 @@ private fun StyledEditorField(
                 val end = run.end.coerceIn(0, length)
                 if (start < end) addStyle(run.item, start, end)
             }
+            // NotallyX's highlight: every occurrence lit, the selected one stronger, the same limit.
+            // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/misc/highlightableview/HighlightableEditText.kt#highlight
+            // not ported: clearHighlights (platform: the transformation redraws all), applySpan (platform: addStyle of the buffer)
+            highlightedSpans().take(SEARCH_HIGHLIGHT_LIMIT).forEachIndexed { index, (start, end) ->
+                if (start >= 0 && end <= length && start < end) {
+                    val isSelected = (index == selectedIndex())
+                    addStyle(if (isSelected) selectedColor else nonSelectedColor, start, end)
+                }
+            }
         }
     }
+    Box(modifier = modifier.onSizeChanged { height = it.height }) {
     BasicTextField(
         state = state,
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
+        onTextLayout = { result -> layout = result },
+        scrollState = scrollY,
         inputTransformation = inputTransformation,
         textStyle = style.copy(color = font),
         cursorBrush = SolidColor(font),
@@ -664,7 +962,25 @@ private fun StyledEditorField(
         // not ported: alities, ality, ally, s_1 (words and anchors of the guide's page, no code of it is left out).
         decorator = TextFieldDecorator { innerTextField ->
             Box(
-                modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = BodyPaddingHorizontal, vertical = BodyPaddingVertical)
+                    // A tap on a link, found in the text's own layout, the field's scroll counted: NotallyX's movement
+                    // method on its text view.
+                    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/LinkMovementMethod.kt#onTouchEvent
+                    .pointerInput(Unit) {
+                        onTouchEvent(
+                            findLinkSpanUnderTouch = { event ->
+                                layout?.invoke()?.let {
+                                    findLinkSpanUnderTouch(it, spansNow(), event.copy(y = event.y + scrollY.value))
+                                }
+                            },
+                            dispatchUrlClick = { urlSpan, event ->
+                                touchedLink = urlSpan to event
+                                expanded = true
+                            },
+                        )
+                    },
                 propagateMinConstraints = true,
             ) {
                 if (state.text.isEmpty()) {
@@ -678,7 +994,30 @@ private fun StyledEditorField(
             }
         },
     )
+    // The choices on the link touched, anchored where the finger was, kept while the menu closes: NotallyX's
+    // LinkMovementMethod hands the URLSpan under the touch to the activity.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/LinkMovementMethod.kt#onTouchEvent
+    touchedLink?.let { (urlSpan, event) ->
+        if (urlSpan.last < state.text.length) {
+            val anchor = with(LocalDensity.current) { Offset(BodyPaddingHorizontal.toPx(), BodyPaddingVertical.toPx()) } + event
+            Box(Modifier.align(AbsoluteAlignment.TopLeft).absoluteOffset { IntOffset(anchor.x.toInt(), anchor.y.toInt()) }) {
+                setupMovementMethod(
+                    span = state.text.substring(urlSpan.first, urlSpan.last + 1),
+                    expanded = expanded,
+                    onDismiss = { expanded = false },
+                    removeLink = { removeLink(urlSpan) },
+                )
+            }
+        }
+    }
+    }
 }
+
+// https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/misc/highlightableview/HighlightableEditText.kt#L13
+private const val SEARCH_HIGHLIGHT_LIMIT = 1_000
+
+private val BodyPaddingHorizontal = 16.dp
+private val BodyPaddingVertical = 12.dp
 
 @Composable
 private fun EditorField(
@@ -688,7 +1027,30 @@ private fun EditorField(
     style: androidx.compose.ui.text.TextStyle,
     modifier: Modifier = Modifier,
     minHeight: Dp = 0.dp,
+    readOnly: Boolean = false,
+    interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+    // NotallyX's highlight on this field: the places found in it and the one shown.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/misc/highlightableview/HighlightableEditText.kt#highlight
+    // not ported: clearHighlights (platform: the transformation redraws all), applySpan (platform: annotated string styles)
+    newOccurrences: List<Pair<Int, Int>> = emptyList(),
+    selectedIndex: Int = -1,
 ) {
+    val nonSelectedColor = SpanStyle(
+        background = MaterialTheme.colorScheme.tertiaryContainer,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+    )
+    val selectedColor = SpanStyle(background = MaterialTheme.colorScheme.tertiary, color = MaterialTheme.colorScheme.onTertiary)
+    val highlightedSpans = if (newOccurrences.isEmpty()) {
+        VisualTransformation.None
+    } else {
+        VisualTransformation { editable ->
+            val selected = listOfNotNull(newOccurrences.getOrNull(selectedIndex))
+            TransformedText(
+                editable.highlight(newOccurrences, nonSelectedColor).highlight(selected, selectedColor),
+                OffsetMapping.Identity,
+            )
+        }
+    }
     // A field is only as tall as its text, so an empty note left most of its
     // zone dead to the touch. A minimum height makes the whole zone the field,
     // and the decoration box keeps the text and its placeholder in the middle
@@ -701,7 +1063,6 @@ private fun EditorField(
     // https://android.googlesource.com/platform/frameworks/support/+/refs/heads/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/internal/TextFieldImpl.kt#CommonDecorationBox
     // not ported: CommonDecorationBox (its label, prefix, suffix, icons and supporting text; only its focused
     // placeholder rule is taken, the field draws its own plain decoration).
-    val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val font = androidx.compose.material3.LocalContentColor.current
     // The text wraps between words and is never cut; its one word too long for the line shrinks, last, never
@@ -716,7 +1077,9 @@ private fun EditorField(
             textStyle = sized.copy(color = font),
             cursorBrush = SolidColor(font),
             modifier = Modifier.fillMaxWidth(),
+            readOnly = readOnly,
             interactionSource = interactionSource,
+            visualTransformation = highlightedSpans,
             decorationBox = { inner ->
                 Box(
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = minHeight),
@@ -832,11 +1195,20 @@ private fun DateField(
 }
 
 @Composable
-private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = Modifier) {
+private fun Checklist(
+    items: NoteEditorState.Lines,
+    modifier: Modifier = Modifier,
+    searchResults: List<Triple<Int, Int, Int>> = emptyList(),
+    selected: Triple<Int, Int, Int>? = null,
+    resultStep: Int = 0,
+) {
     // The boxes take the zone's text colour (EditorZone) and their tick the theme colour that stands out from it.
     val font = androidx.compose.material3.LocalContentColor.current
     val tick = getContrastFontColor(font, MaterialTheme.colorScheme)
-    LazyColumn(modifier = modifier.fillMaxWidth()) {
+    val listState = rememberLazyListState()
+    val selectedNow by rememberUpdatedState(selected)
+    LaunchedEffect(resultStep, selected != null) { selectSearchResult(listState, selectedNow?.first ?: -1) }
+    LazyColumn(modifier = modifier.fillMaxWidth(), state = listState) {
         items(items.size) { index ->
             val item = items[index]
             Row(
@@ -856,18 +1228,39 @@ private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = M
                         modifier = Modifier.semantics { contentDescription = name },
                     )
                 }
-                EditorField(
-                    value = item.body,
-                    onValueChange = { text -> items[index] = item.copy(body = text) },
-                    placeholder = stringResource(R.string.editor_item),
-                    style = MaterialTheme.typography.bodyLarge.copy(textDirection = TextDirection.Content),
-                    modifier = Modifier.weight(1f),
-                )
-                BoldIconButton(onClick = { items.removeAt(index) }) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_close),
-                        contentDescription = stringResource(R.string.action_remove_item),
+                // A ticked line is struck through, dimmed and not written in, NotallyX's row.
+                // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#updateEditText
+                // not ported: updateEditText (platform: rows keep lines in place, without Next and Backspace yet)
+                val interaction = remember { MutableInteractionSource() }
+                val focused by interaction.collectIsFocusedAsState()
+                CompositionLocalProvider(LocalContentColor provides if (item.checked) font.copy(alpha = CHECKED_ALPHA) else font) {
+                    EditorField(
+                        value = item.body,
+                        onValueChange = { text -> items[index] = item.copy(body = text) },
+                        placeholder = stringResource(R.string.editor_item),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            textDirection = TextDirection.Content,
+                            textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
+                        ),
+                        modifier = Modifier.weight(1f),
+                        readOnly = item.checked,
+                        interactionSource = interaction,
+                        newOccurrences = searchResults.filter { it.first == index }.map { it.second to it.third },
+                        selectedIndex = searchResults.filter { it.first == index }.indexOfFirst { selected == it },
                     )
+                }
+                // The cross on the ticked lines and on the line being written, its room always kept.
+                // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#updateDeleteButton
+                // not ported: updateDeleteButton (platform: the app has no read mode)
+                Box(modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
+                    if (item.checked || focused) {
+                        BoldIconButton(onClick = { items.removeAt(index) }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_close),
+                                contentDescription = stringResource(R.string.action_remove_item),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -894,6 +1287,12 @@ private fun Checklist(items: SnapshotStateList<ListItem>, modifier: Modifier = M
         }
     }
 }
+
+/**
+ * How much of the zone's text colour a ticked line keeps: NotallyX dims to 0.5, raised until the words still read at
+ * 4.5:1 on every note colour (NoteContrastTest).
+ */
+internal const val CHECKED_ALPHA = 0.7f
 
 /** How long typing has to stop before the note is written. */
 private const val AUTOSAVE_DELAY_MS = 1_000L

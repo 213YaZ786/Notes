@@ -34,11 +34,15 @@ import androidx.compose.ui.unit.dp
 import com.yaz.notes.AppGraph
 import com.yaz.notes.BuildConfigInfo
 import com.yaz.notes.R
+import com.yaz.notes.model.SettingsCodec
 import com.yaz.notes.data.SettingsRepository
 import com.yaz.notes.model.AppSettings
 import com.yaz.notes.model.LockMethod
 import com.yaz.notes.model.LockPolicy
 import com.yaz.notes.model.NoteTimestamp
+import com.yaz.notes.model.NotesSort
+import com.yaz.notes.model.NotesSortBy
+import com.yaz.notes.model.SortDirection
 import com.yaz.notes.model.ThemeMode
 import com.yaz.notes.ui.theme.TEXT_SCALES
 import com.yaz.notes.ui.theme.textScaleLabel
@@ -65,7 +69,7 @@ import android.hardware.biometrics.BiometricManager
 import android.provider.Settings
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
-private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT, THEME, TEXT_SIZE }
+private enum class OpenDialog { NONE, TIMESTAMP, LOCK_METHOD, TIMEOUT, THEME, TEXT_SIZE, SORT, TRASH_DELAY }
 
 // Appearance's switches, as Frontr's appearanceTiles: Pure black, not drawn while Light is chosen (the kit leaves a
 // tile out of the grid while its enabled is false), then Glass effects. The choices are written through the
@@ -135,10 +139,11 @@ fun SettingsScreen(
     val detailScroll = rememberSaveable(sectionId, saver = ScrollState.Saver) { ScrollState(0) }
 
     val appearance = SettingsSection("appearance", stringResource(R.string.settings_appearance), ImageVector.vectorResource(R.drawable.ic_palette))
+    val notes = SettingsSection("notes", stringResource(R.string.settings_notes), ImageVector.vectorResource(R.drawable.ic_note))
     val security = SettingsSection("security", stringResource(R.string.settings_security), SettingsIcons.Lock)
     val backup = SettingsSection("backup", stringResource(R.string.settings_backup), ImageVector.vectorResource(R.drawable.ic_export))
     val troubleshooting = SettingsSection("troubleshooting", stringResource(R.string.settings_troubleshooting), ImageVector.vectorResource(R.drawable.ic_bug))
-    val sections = listOf(appearance, security, backup, troubleshooting)
+    val sections = listOf(appearance, notes, security, backup, troubleshooting)
     val section = sections.first { it.id == sectionId }
     val openSection = sections.firstOrNull { it.id == openId }
 
@@ -155,7 +160,6 @@ fun SettingsScreen(
     val tiles: Map<SettingsSection, List<SettingsTile>> = mapOf(
         // The switches, then what opens a choice: Theme and Text size as Frontr's Appearance actions
         // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#L446-L458
-        // then the date's form, Notes' own.
         appearance to appearanceTiles(settings, repository, scope, context) + listOf(
             SettingsActionTile(
                 id = "theme", name = "Theme", title = "Theme", icon = SettingsIcons.Brightness,
@@ -167,12 +171,34 @@ fun SettingsScreen(
                 value = textScaleLabel(settings.textScale),
                 summary = textScaleLabel(settings.textScale) + ", on top of Android's font size",
                 onClick = { dialog = OpenDialog.TEXT_SIZE }
+            )
+        ),
+        // What is about the notes themselves: their order, their date, the trash.
+        notes to listOf(
+            // NotallyX's notesSorting preference, chosen in a list of its sorts and directions.
+            // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotesSorting.kt#NotesSortBy
+            // not ported: NotesSortBy (in app/src/main/java/com/yaz/notes/model/NotesSorting.kt#NotesSortBy)
+            SettingsActionTile(
+                id = "sort", name = stringResource(R.string.notes_sorted_by), title = stringResource(R.string.notes_sorted_by),
+                icon = ImageVector.vectorResource(R.drawable.ic_sort_by_alpha),
+                value = settings.notesSort.getText(), summary = settings.notesSort.getText(),
+                onClick = { dialog = OpenDialog.SORT }
             ),
             SettingsActionTile(
                 id = "timestamp", name = stringResource(R.string.settings_timestamp_name), title = stringResource(R.string.settings_timestamp),
                 icon = SettingsIcons.Schedule, value = dateText,
                 summary = if (settings.noteTimestamp == NoteTimestamp.HIJRI) dateText + "\n" + hijriNote else dateText,
                 onClick = { dialog = OpenDialog.TIMESTAMP }
+            ),
+            // NotallyX's autoRemoveDeletedNotesAfterDays, chosen in a list.
+            // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotallyXPreferences.kt#autoRemoveDeletedNotesAfterDays
+            SettingsActionTile(
+                id = "trashDelay", name = stringResource(R.string.action_empty_trash),
+                title = stringResource(R.string.action_empty_trash),
+                icon = ImageVector.vectorResource(R.drawable.ic_delete),
+                value = labelFormatter(settings.autoRemoveDeletedNotesAfterDays),
+                summary = labelFormatter(settings.autoRemoveDeletedNotesAfterDays),
+                onClick = { dialog = OpenDialog.TRASH_DELAY }
             )
         ),
         security to listOfNotNull(
@@ -331,9 +357,58 @@ fun SettingsScreen(
             onPick = { scale -> scope.userWrite(context) { repository.setTextScale(scale) } },
             onDismiss = { dialog = OpenDialog.NONE }
         )
+        // NotallyX's notesSorting choices: a sort with its direction, a colour has one.
+        // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotesSorting.kt#NotesSort
+        // not ported: fromValue (in app/src/main/java/com/yaz/notes/model/NotesSorting.kt#fromValue), NotesSortBy (in app/src/main/java/com/yaz/notes/model/NotesSorting.kt#NotesSortBy)
+        OpenDialog.SORT -> ChoiceDialog(
+            title = stringResource(R.string.notes_sorted_by),
+            options = listOf(
+                NotesSort(NotesSortBy.MODIFIED_DATE, SortDirection.DESC),
+                NotesSort(NotesSortBy.MODIFIED_DATE, SortDirection.ASC),
+                NotesSort(NotesSortBy.CREATION_DATE, SortDirection.DESC),
+                NotesSort(NotesSortBy.CREATION_DATE, SortDirection.ASC),
+                NotesSort(NotesSortBy.TITLE, SortDirection.ASC),
+                NotesSort(NotesSortBy.TITLE, SortDirection.DESC),
+                NotesSort(NotesSortBy.COLOR, SortDirection.ASC),
+            ).map { it to it.getText() },
+            selected = settings.notesSort,
+            onPick = { value -> scope.userWrite(context) { repository.setNotesSort(value) } },
+            onDismiss = { dialog = OpenDialog.NONE }
+        )
+        // NotallyX's autoRemoveDeletedNotesAfterDays, on the kit's ChoiceDialog as Frontr's two choices above:
+        // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsScreen.kt#L667-L680
+        OpenDialog.TRASH_DELAY -> ChoiceDialog(
+            title = stringResource(R.string.action_empty_trash),
+            options = SettingsCodec.TRASH_DELAYS.map { it to labelFormatter(it) },
+            selected = settings.autoRemoveDeletedNotesAfterDays,
+            onPick = { days -> scope.userWrite(context) { repository.save(days) } },
+            onDismiss = { dialog = OpenDialog.NONE }
+        )
         OpenDialog.NONE -> Unit
     }
 }
+
+// NotallyX's NotesSort.getText.
+// https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotesSorting.kt#NotesSort
+// not ported: fromValue (in app/src/main/java/com/yaz/notes/model/NotesSorting.kt#fromValue), NotesSortBy (in app/src/main/java/com/yaz/notes/model/NotesSorting.kt#NotesSortBy)
+@Composable
+private fun NotesSort.getText(): String {
+    val ascending = sortDirection == SortDirection.ASC
+    val textResId = when (sortedBy) {
+        NotesSortBy.TITLE -> if (ascending) R.string.title_ascending else R.string.title_descending
+        NotesSortBy.CREATION_DATE -> if (ascending) R.string.creation_date_ascending else R.string.creation_date_descending
+        NotesSortBy.MODIFIED_DATE -> if (ascending) R.string.modified_date_ascending else R.string.modified_date_descending
+        NotesSortBy.COLOR -> R.string.color
+    }
+    return stringResource(textResId)
+}
+
+// NotallyX's labelFormatter of its AutoEmptyBin setting.
+// https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/main/fragment/settings/SettingsFragment.kt#L446-L449
+@Composable
+private fun labelFormatter(v: Int): String =
+    if (v == 0) stringResource(R.string.off)
+    else pluralStringResource(R.plurals.days, v, v)
 
 // Android's recipe when no credential is enrolled (BIOMETRIC_ERROR_NONE_ENROLLED): its own page to create one, asked
 // for what the app's lock accepts (BiometricGate). The security settings where a phone has no such page.

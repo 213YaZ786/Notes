@@ -86,6 +86,19 @@ import com.yaz.notes.ui.userWrite
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.pluralStringResource
+import com.yaz.notes.model.NoteRules
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
+import androidx.compose.ui.platform.LocalConfiguration
+import com.yaz.notes.crypto.AttachmentStore
+import com.yaz.notes.data.NoteRepository
+import com.yaz.notes.model.NotesSort
+import com.yaz.notes.model.comparator
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import com.yaz.notes.ui.component.LocalLeftHanded
 import androidx.compose.ui.platform.LocalDensity
@@ -120,7 +133,15 @@ fun NotesListScreen(
     onCreate: (NoteType) -> Unit,
     // Where the notes come from: the app's encrypted database; a screenshot test hands in one over fixed notes,
     // as Contacts' ListScreen takes `all = store.contacts`.
-    repository: com.yaz.notes.data.NoteRepository = AppGraph.notes,
+    repository: NoteRepository = AppGraph.notes,
+    // The last move, offered back: the app's one, shared with the editor.
+    moves: NoteMoves = retain { NoteMoves(AppGraph.appScope) },
+    // The order Settings keeps.
+    sort: NotesSort = NotesSort(),
+    // Where a duplicate's files are written; asked for when one is made.
+    attachments: () -> AttachmentStore = { AppGraph.attachments },
+    // The days Settings keeps a note in the trash, 0 for ever.
+    autoRemoveDeletedNotesAfterDays: Int = NoteRules.TRASH_DAYS,
 ) {
     val searchFocus = remember { FocusRequester() }
     // Port of Now in Android's Loading state (NewsFeedUiState.Loading, used by ForYouScreen):
@@ -129,16 +150,23 @@ fun NotesListScreen(
     // is kept across folder, query and label changes, so no empty flash between two lists.
     // Retained: the list is there in the first frame on coming back from a note, Settings or the lock, so the grid
     // finds its place again.
-    val kept = retain { mutableStateOf<List<Note>?>(null) }
-    val loaded by kept
-    LaunchedEffect(folder, query, label) {
+    val kept = retain { mutableStateOf<Pair<List<Note>, Map<Long, NoteFound>>?>(null) }
+    val loaded = kept.value?.first
+    // What the search lit in each note, of the same list as [loaded].
+    val found = kept.value?.second.orEmpty()
+    val locale = LocalConfiguration.current.locales[0]
+    LaunchedEffect(folder, query, label, sort, locale) {
         val flow = when {
             // The search stays in the place shown (NotallyX's BaseNoteDao.getByKeyword takes the folder and label).
             query.isNotBlank() -> repository.search(query, folder, label)
             label != null -> repository.observeLabel(label)
             else -> repository.observeFolder(folder)
         }
-        flow.collect { kept.value = it }
+        // Sorted, and in a search what is lit worked out, off the main thread.
+        flow.map { list ->
+            val sorted = list.sortedWith(sort.comparator(locale))
+            sorted to if (query.isBlank()) emptyMap() else sorted.associate { it.id to it.bind(query) }
+        }.flowOn(Dispatchers.Default).collect { kept.value = it }
     }
     val notes = loaded.orEmpty()
     val allLabels by produceState(initialValue = emptyList<String>()) {
@@ -191,6 +219,14 @@ fun NotesListScreen(
         clear()
     }
 
+    // NotallyX's duplicateSelectedBaseNotes, on the app's scope so that leaving the screen does not cut a copy.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/main/fragment/NotesFragmentViewModel.kt#duplicateSelectedBaseNotes
+    // not ported: showToast, getQuantityString (platform: the copies show on the wall)
+    fun duplicateSelectedBaseNotes(selected: List<Note>) {
+        if (selected.isEmpty()) return
+        AppGraph.appScope.userWrite(context) { repository.duplicateNotes(selected, context.applicationContext, attachments()) }
+    }
+
     val pinned = notes.filter { it.pinned }
     val others = notes.filterNot { it.pinned }
     val gridState = rememberLazyStaggeredGridState()
@@ -233,6 +269,14 @@ fun NotesListScreen(
             // room, so the last card clears it at any height.
             bottomBar = {
                 Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    // What was just moved, with Undo: over the dock, under nothing that empties the trash.
+                    val waiting = moves.waiting
+                    val offer = waiting?.let { moved ->
+                        val ids = moved.notes.size
+                        UndoOffer(pluralStringResource(moved.folderTo.movedToResId(), ids, ids), stringResource(R.string.action_undo)) {
+                            scope.userWrite(context) { moves.undo() }
+                        }
+                    }
                     // Not while a query is typed: the screen then shows a part of the trash, the button would take all.
                     if (selected.isEmpty() && folder == Folder.DELETED && label == null && query.isBlank() && notes.isNotEmpty()) {
                         // The kit's BoldButton, filled for the place's one main action.
@@ -244,6 +288,13 @@ fun NotesListScreen(
                         ) {
                             Text(stringResource(R.string.action_empty_trash))
                         }
+                    }
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        UndoPane(
+                            offer = offer,
+                            bottom = 8.dp,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                        )
                     }
                     Crossfade(selected.isNotEmpty(), animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec()) { selecting ->
                         if (selecting) {
@@ -257,11 +308,12 @@ fun NotesListScreen(
                                 },
                                 onColor = { asking = Ask.COLOR },
                                 onLabels = { asking = Ask.LABELS },
-                                onArchive = { act { repository.archive(ids) } },
-                                onTrash = { act { repository.moveToTrash(ids) } },
-                                onRestore = { act { repository.restore(ids) } },
+                                onArchive = { val picked = chosen; act { moves.moveNotes(repository, picked, Folder.ARCHIVED) } },
+                                onTrash = { val picked = chosen; act { moves.moveNotes(repository, picked, Folder.DELETED) } },
+                                onRestore = { val picked = chosen; act { moves.moveNotes(repository, picked, Folder.NOTES) } },
                                 onDeleteForever = { asking = Ask.DELETE },
                                 onExport = { exporting = true },
+                                onDuplicate = { duplicateSelectedBaseNotes(chosen); clear() },
                             )
                         } else {
                             NoteDock(
@@ -397,6 +449,18 @@ fun NotesListScreen(
                                 SectionLabel(label, TextDirection.Content, Modifier.fillMaxWidth())
                             }
                         }
+                        // How long the trash keeps them, in the place of a label's name; nothing when for ever.
+                        if (folder == Folder.DELETED && label == null && query.isBlank() && autoRemoveDeletedNotesAfterDays > 0) {
+                            item(key = "trash delay", span = StaggeredGridItemSpan.FullLine) {
+                                SectionLabel(
+                                    pluralStringResource(
+                                        R.plurals.trash_deleted_after,
+                                        autoRemoveDeletedNotesAfterDays,
+                                        autoRemoveDeletedNotesAfterDays,
+                                    ),
+                                )
+                            }
+                        }
                         items(
                             if (query.isBlank()) createItemsFromNotes(pinned + others) else notes,
                             key = { if (it is Header) "header ${it.label}" else (it as Note).id },
@@ -414,6 +478,7 @@ fun NotesListScreen(
                                 note = note,
                                 timestamp = timestamp,
                                 selected = note.id in selected,
+                                found = found[note.id],
                                 modifier = Modifier
                                     .animateItem(motion.defaultEffectsSpec(), motion.defaultSpatialSpec(), motion.defaultEffectsSpec())
                                     .onGloballyPositioned { cards.put(note.id, it) }
@@ -465,7 +530,7 @@ fun NotesListScreen(
             when (folder) {
                 Folder.DELETED -> {
                     add(HoldAction(ImageVector.vectorResource(R.drawable.ic_restore), stringResource(R.string.action_restore)) {
-                        scope.userWrite(context) { repository.restore(one) }
+                        scope.userWrite(context) { moves.moveNotes(repository, listOf(heldNote), Folder.NOTES) }
                     })
                     add(HoldAction(ImageVector.vectorResource(R.drawable.ic_delete), stringResource(R.string.action_delete_forever), danger = true) {
                         aimed = one
@@ -474,7 +539,7 @@ fun NotesListScreen(
                 }
                 Folder.ARCHIVED -> {
                     add(HoldAction(ImageVector.vectorResource(R.drawable.ic_unarchive), stringResource(R.string.action_unarchive)) {
-                        scope.userWrite(context) { repository.restore(one) }
+                        scope.userWrite(context) { moves.moveNotes(repository, listOf(heldNote), Folder.NOTES) }
                     })
                 }
                 Folder.NOTES -> {
@@ -486,7 +551,7 @@ fun NotesListScreen(
                         ) { scope.userWrite(context) { repository.setPinned(one, pin) } },
                     )
                     add(HoldAction(ImageVector.vectorResource(R.drawable.ic_archive), stringResource(R.string.action_archive)) {
-                        scope.userWrite(context) { repository.archive(one) }
+                        scope.userWrite(context) { moves.moveNotes(repository, listOf(heldNote), Folder.ARCHIVED) }
                     })
                 }
             }
@@ -503,13 +568,16 @@ fun NotesListScreen(
                     aimed = one
                     exporting = true
                 })
+                add(HoldAction(ImageVector.vectorResource(R.drawable.ic_content_copy), stringResource(R.string.action_duplicate)) {
+                    duplicateSelectedBaseNotes(listOf(heldNote))
+                })
                 add(HoldAction(ImageVector.vectorResource(R.drawable.ic_delete), stringResource(R.string.action_delete), danger = true) {
-                    scope.userWrite(context) { repository.moveToTrash(one) }
+                    scope.userWrite(context) { moves.moveNotes(repository, listOf(heldNote), Folder.DELETED) }
                 })
             }
         }
         HoldMenu(bounds = holding.second, actions = actions, onDismiss = { held = null }) {
-            NoteCard(note = heldNote, timestamp = timestamp, selected = false)
+            NoteCard(note = heldNote, timestamp = timestamp, selected = false, found = found[heldNote.id])
         }
     }
     // A held note that is no longer in the list (taken out from elsewhere while it was held) is let go, so its card
@@ -691,7 +759,7 @@ private fun NotesSearchBar(
  * https://raw.githubusercontent.com/213YaZ786/Frontr/main/app/src/main/java/com/frontr/app/ui/component/GlassSearchField.kt#GlassSearchField
  */
 @Composable
-private fun GlassSearchField(
+internal fun GlassSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,

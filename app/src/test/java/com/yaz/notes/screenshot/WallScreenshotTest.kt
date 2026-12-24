@@ -17,6 +17,9 @@ import com.yaz.notes.model.DockItem
 import com.yaz.notes.model.Folder
 import com.yaz.notes.model.NoteTimestamp
 import com.yaz.notes.ui.notes.NotesListScreen
+import com.yaz.notes.ui.notes.NoteMoves
+import com.yaz.notes.AppGraph
+import com.yaz.notes.model.Note
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Shadows.shadowOf
@@ -99,6 +102,7 @@ class WallScreenshotTest : ScreenshotBase() {
         leftHanded: Boolean = false,
         select: Boolean = false,
         more: Boolean = false,
+        moved: Boolean = false,
     ) {
         val context = compose.activity.applicationContext
         val shelf = when {
@@ -106,6 +110,9 @@ class WallScreenshotTest : ScreenshotBase() {
             full -> Shelf.full(context)
             else -> Shelf.empty(context)
         }
+        // A move just made, its Undo pane up; the notes themselves stay, so every picture draws the same wall.
+        val moves = NoteMoves(AppGraph.appScope)
+        if (moved) moves.offer(shelf.notes, listOf(Note(id = -1)), Folder.DELETED)
         val selects = {
             shows(ready)()
             compose.onNodeWithText(ready).performTouchInput { longClick() }
@@ -134,6 +141,7 @@ class WallScreenshotTest : ScreenshotBase() {
                 onOpen = {},
                 onCreate = {},
                 repository = shelf.notes,
+                moves = moves,
             )
         }
         val body: @Composable () -> Unit = {
@@ -164,8 +172,13 @@ class WallScreenshotTest : ScreenshotBase() {
     @Test
     fun selectionMore() = wall("wall_selection_more", "Passport renewal", select = true, more = true)
 
+    // Just after a move to the trash: the Undo pane over the dock. As notes() above, from Frontr's
+    // PostCardScreenshotTest https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
     @Test
-    fun notesList() = wall("wall_notes_list", "Passport renewal", columns = 1)
+    fun undoPane() = wall("wall_undo", "Passport renewal", moved = true)
+
+    @Test
+    fun notesList() =wall("wall_notes_list", "Passport renewal", columns = 1)
 
     @Test
     fun notesEmpty() = wall("wall_notes_empty", "No notes yet", full = false)
@@ -202,6 +215,14 @@ class WallScreenshotTest : ScreenshotBase() {
 
     @Test
     fun search() = wall("wall_search", "Garden plan", query = "garden")
+
+    // A word of a list's line, then a label's name, lit. As search() above, from Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun searchList() = wall("wall_search_list", "Groceries", query = "mint")
+
+    @Test
+    fun searchLabel() = wall("wall_search_label", "Trip to Bejaia", query = "travel")
 
     @Test
     fun searchNone() = wall("wall_search_none", "Nothing found", query = "zebra")

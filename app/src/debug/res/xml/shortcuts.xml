@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The debug build's copy of src/main/res/xml/shortcuts.xml, its package alone changed.
+  https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/res/xml/shortcuts.xml#shortcuts
+  (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+-->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <shortcut
+        android:icon="@drawable/shortcut_note"
+        android:shortcutId="takeNote"
+        android:shortcutShortLabel="@string/action_new_note">
+
+        <intent
+            android:action="com.yaz.notes.action.NEW_NOTE"
+            android:targetClass="com.yaz.notes.MainActivity"
+            android:targetPackage="com.yaz.notes.debug" />
+
+    </shortcut>
+
+    <shortcut
+        android:icon="@drawable/shortcut_list"
+        android:shortcutId="makeList"
+        android:shortcutShortLabel="@string/action_new_list">
+
+        <intent
+            android:action="com.yaz.notes.action.NEW_LIST"
+            android:targetClass="com.yaz.notes.MainActivity"
+            android:targetPackage="com.yaz.notes.debug" />
+
+    </shortcut>
+
+</shortcuts>

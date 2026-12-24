@@ -9,7 +9,18 @@ Private notes for Android.
 - Notes and checklists, pinned, coloured, labelled, archived or binned.
 - A long press on a note gives its actions; held and moved, it selects several.
 - Select several at once and pin, colour, label, archive or bin them together.
-- Full text search that ignores case and accents.
+- Undo and redo for the whole note, title, text, styles and list alike.
+- Full text search that ignores case and accents, in the notes and the names
+  of the labels, with the words found lit and shown in their place. Find does
+  the same inside a note.
+- Sorted by last change, creation, title or colour, pinned notes first.
+- A note moved to the trash or the archive comes back with Undo for five
+  seconds. The trash is emptied after 7, 30 or 90 days, or never.
+- A text or pictures shared from another app become a new note. What comes in
+  is checked and bounded first.
+- New note and New list from a long press on the app's icon.
+- A web, mail or phone address made a link opens in your own browser, mail or
+  phone app.
 - Pictures in a note, stored encrypted like everything else.
 - A lock behind your fingerprint, face or screen lock.
 - A backup sealed with a password you choose, and restore from it.
@@ -68,6 +79,19 @@ publishes a signed APK per architecture.
 
 Notes is a fork of [Notally](https://github.com/OmGodse/Notally) by OMGodse,
 released under the GNU General Public License v3.
+
+Much of what a note does is ported from
+[NotallyX](https://github.com/PhilKes/NotallyX) by Philipp Kesseler and its
+authors, GNU General Public License v3.0: undo and redo, links, search, sort,
+duplicate, shares. The search in the labels' names is from
+[Quillpad](https://github.com/quillpad/quillpad), GNU General Public License
+v3.0.
+
+Under the Apache License 2.0: parts of
+[AndroidX](https://github.com/androidx/androidx) and Android,
+[Squircle CE](https://github.com/massivemadness/Squircle-CE) for the find bar,
+[Apache Commons IO](https://github.com/apache/commons-io) for the bounded
+reading of what is shared.
 
 Icons are Material Symbols Rounded from
 [google/material-design-icons](https://github.com/google/material-design-icons),

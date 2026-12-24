@@ -8,7 +8,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.yaz.notes.AppGraph
+import com.yaz.notes.NotesSurface
+import com.yaz.notes.model.AppSettings
+import com.yaz.notes.model.NoteTimestamp
+import com.yaz.notes.model.NoteType
+import com.yaz.notes.model.ThemeMode
+import com.yaz.notes.screenshot.Shelf
+import org.junit.Assert.assertEquals
 import com.yaz.notes.model.NoteColor
 import com.yaz.notes.ui.glass.GlassLook
 import com.yaz.notes.ui.glass.glassLookOf
@@ -58,6 +70,80 @@ class NoteContrastTest {
     // The ground with the page under the zone replaced by [page] (a halo over the page's ground).
     private fun groundOver(tint: Color, plain: Boolean, look: GlassLook, page: Color): Color =
         noteGround(tint, plain, GlassLook(look.dark, page, look.halos, look.zoneTint, look.floatTint, look.accentTint, look.quiet))
+
+    // A ticked line of a checklist, its words at CHECKED_ALPHA over the ground: still WCAG 2's 4.5:1.
+    // https://www.w3.org/TR/WCAG21/#contrast-minimum
+    @Test
+    fun aTickedLineStillReads() {
+        val failures = mutableListOf<String>()
+        for ((dark, night) in listOf(false to false, true to true)) {
+            val read = read(dark, night)
+            for (glassOn in listOf(true, false)) {
+                val look = if (glassOn) glassLookOf(read.scheme, quiet = true) else null
+                for (colour in NoteColor.entries) {
+                    val tint = read.tints.getValue(colour)
+                    val plain = colour == NoteColor.DEFAULT
+                    val ground = noteGround(tint, plain, look)
+                    val font = getContrastFontColor(ground, read.scheme).copy(alpha = CHECKED_ALPHA)
+                    val grounds = listOf(ground) + look?.halos.orEmpty().map { halo ->
+                        groundOver(tint, plain, look!!, halo.color.compositeOver(look.ground))
+                    }
+                    val lowest = grounds.minOf { contrastOf(font.compositeOver(it), it) }
+                    if (lowest < 4.5) failures += "dark $dark, glass $glassOn, ${colour.name}: $lowest"
+                }
+            }
+        }
+        assertTrue("Under 4.5:1:\n" + failures.joinToString("\n"), failures.isEmpty())
+    }
+
+    // A word found on a ticked line is drawn with its own pair's colour, without the line's dimming, on the real list:
+    // the one shown and the others.
+    // https://www.w3.org/TR/WCAG21/#contrast-minimum
+    @Test
+    fun aWordFoundOnATickedLineIsNotDimmed() {
+        val shelf = Shelf.full(compose.activity.applicationContext)
+        val moves = NoteMoves(AppGraph.appScope)
+        var scheme: ColorScheme? = null
+        compose.activity.setContent {
+            NotesSurface(AppSettings(themeMode = ThemeMode.LIGHT), dynamicColor = false) {
+                scheme = MaterialTheme.colorScheme
+                NoteEditorScreen(
+                    noteId = shelf.listId,
+                    newType = NoteType.LIST,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                    moves = moves,
+                    initialSearch = "o",
+                )
+            }
+        }
+        compose.waitUntil(10_000) { compose.onAllNodes(hasText("1/2")).fetchSemanticsNodes().isNotEmpty() }
+        val results = mutableListOf<TextLayoutResult>()
+        // A ticked line is read only, so it has no set text action.
+        compose.onNode(hasText("Olive oil"))
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        val lit = results.first().layoutInput.text.spanStyles.filter { it.item.background != Color.Unspecified }
+        val colours = checkNotNull(scheme)
+        assertEquals(
+            setOf(colours.onTertiary to colours.tertiary, colours.onTertiaryContainer to colours.tertiaryContainer),
+            lit.map { it.item.color to it.item.background }.toSet(),
+        )
+        assertTrue(lit.all { it.item.color.alpha == 1f })
+        moves.commit()
+        shelf.close()
+    }
+
+    // A word found, and the one Find shows: the theme's opaque pairs, so their own ground on every note colour.
+    // https://www.w3.org/TR/WCAG21/#contrast-minimum
+    @Test
+    fun aWordFoundReads() {
+        for ((dark, night) in listOf(false to false, true to true)) {
+            val scheme = read(dark, night).scheme
+            assertTrue(contrastOf(scheme.onTertiaryContainer, scheme.tertiaryContainer) >= 4.5)
+            assertTrue(contrastOf(scheme.onTertiary, scheme.tertiary) >= 4.5)
+        }
+    }
 
     @Test
     fun everyNoteColourReadsByDayAndNightGlassOnAndOff() {

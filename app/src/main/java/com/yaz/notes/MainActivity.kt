@@ -10,6 +10,11 @@ import com.yaz.notes.ui.component.LocalLeftHanded
 import com.yaz.notes.ui.glass.glassGround
 import com.yaz.notes.ui.glass.glassZone
 import com.yaz.notes.ui.glass.rememberGlassLook
+import android.content.Intent
+import com.yaz.notes.core.SharedNote
+import com.yaz.notes.core.generateBaseNote
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
@@ -89,6 +94,7 @@ import com.yaz.notes.ui.userWrite
 import com.yaz.notes.ui.LockScreen
 import com.yaz.notes.ui.SettingsScreen
 import com.yaz.notes.ui.notes.NoteEditorScreen
+import com.yaz.notes.ui.notes.NoteMoves
 import com.yaz.notes.ui.notes.NotesListScreen
 import com.yaz.notes.ui.theme.NotesTheme
 import kotlinx.coroutines.CancellationException
@@ -123,6 +129,42 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** The share or shortcut not yet opened: it waits while the app is opening or locked. */
+    private var waiting by mutableStateOf<Intent?>(null)
+
+    /**
+     * What a new note is asked with, NotallyX's actions taken in EditActivity and its own for the icon's shortcuts.
+     * Never one brought back from Recents.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditActivity.kt#L219-L224
+     * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+     * not ported: ACTION_VIEW (platform: no file viewed here)
+     */
+    private fun receive(intent: Intent) {
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        when (intent.action) {
+            Intent.ACTION_SEND,
+            Intent.ACTION_SEND_MULTIPLE,
+            ACTION_NEW_NOTE,
+            ACTION_NEW_LIST -> waiting = intent
+        }
+    }
+
+    // A sender may ask for the activity already there: its share is taken as a first one.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditActivity.kt#onNewIntent
+    // not ported: getLongExtra, EXTRA_SELECTED_BASE_NOTE (platform: no note opened from outside)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receive(intent)
+    }
+
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditActivity.kt#onSaveInstanceState
+    // not ported: saveNote, isModified, putLong (in app/src/main/java/com/yaz/notes/ui/notes/NoteEditorScreen.kt#NoteEditorScreen)
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(WAITING, waiting != null)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -143,8 +185,10 @@ class MainActivity : ComponentActivity() {
         // not ported: forYouDeepLinkMatcher, rememberNiaAppState, analyticsHelper (platform: no links, network, analytics)
         setKeepOnScreenCondition { !loaded }
         // The theme is set inside NotesApp, once the stored settings are read.
+        // A share or a shortcut: read once, and again after a turn or a kill only while it still waits.
+        if (savedInstanceState == null || savedInstanceState.getBoolean(WAITING)) receive(intent)
         setContent {
-            NotesApp(onLoaded = { loaded = true })
+            NotesApp(onLoaded = { loaded = true }, waiting = { waiting }, used = { waiting = null })
         }
         if (savedInstanceState == null) {
             val sinceStart = SystemClock.uptimeMillis() - Process.getStartUptimeMillis()
@@ -185,7 +229,7 @@ private sealed interface SettingsState {
 
 // Renamed from AmehrugApp, same code; naming as in https://github.com/213YaZ786/SMS (MainActivity.kt).
 @Composable
-private fun NotesApp(onLoaded: () -> Unit) {
+private fun NotesApp(onLoaded: () -> Unit, waiting: () -> Intent?, used: () -> Unit) {
     // Each Try again is a new attempt: the key starts the reading over.
     var attempt by rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
     // Retained, so a screen made again starts from the settings already read and never shows the opening page again.
@@ -239,7 +283,7 @@ private fun NotesApp(onLoaded: () -> Unit) {
                     onUnlocked = { AppGraph.lock.unlock() },
                 )
             } else {
-                KeptPage(places, values, ROOT) { NotesRoot(current.settings, values) }
+                KeptPage(places, values, ROOT) { NotesRoot(current.settings, values, waiting(), used) }
             }
     }
     }
@@ -319,10 +363,16 @@ private sealed interface Screen {
 
 // Renamed from AmehrugRoot, same code; naming as in https://github.com/213YaZ786/SMS (MainActivity.kt).
 @Composable
-private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry) {
+private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry, asked: Intent?, used: () -> Unit) {
     val pages = rememberSaveableStateHolder()
     val context = LocalContext.current
+    val activity = LocalActivity.current
     var editorSession by rememberSaveable { mutableStateOf(0) }
+    // The note on screen came from another app: leaving it goes back there.
+    var shared by rememberSaveable { mutableStateOf(false) }
+    var filling by retain { mutableStateOf<SharedNote?>(null) }
+    // The last move, offered back on the wall wherever it was made, kept through a turn of the screen.
+    val moves = retain { NoteMoves(AppGraph.appScope) }
     // Saved as plain strings and numbers, which survive a rotation without a
     // custom saver.
     var screenName by rememberSaveable { mutableStateOf(NOTES) }
@@ -331,6 +381,8 @@ private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry
     var folderName by rememberSaveable { mutableStateOf(Folder.NOTES.name) }
     var labelFilter by rememberSaveable { mutableStateOf("") }
     var query by rememberSaveable { mutableStateOf("") }
+    // The search the open note was chosen from, NotallyX's EXTRA_INITIAL_SEARCH_QUERY.
+    var editorSearch by rememberSaveable { mutableStateOf("") }
     var columns by rememberSaveable { mutableStateOf(2) }
 
     val folder = Folder.entries.firstOrNull { it.name == folderName } ?: Folder.NOTES
@@ -364,6 +416,40 @@ private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry
     val safeTop = WindowInsets.safeDrawing.getTop(density)
     LaunchedEffect(safeTop) {
         Diagnostics.log.info("insets", "safe drawing top $safeTop px")
+    }
+
+    // The editor on a new note of [type]: the dock's New note and New list, a share and the icon's shortcuts. The
+    // wall's own onCreate, moved here as it is, with what a share sets reset.
+    // https://raw.githubusercontent.com/213YaZ786/Notes/main/app/src/main/java/com/yaz/notes/MainActivity.kt#L350-L354
+    val create: (NoteType) -> Unit = { type ->
+        shared = false
+        filling = null
+        editorSearch = ""
+        editorId = 0L
+        editorType = type.name
+        editorSession++
+        screenName = EDITOR
+    }
+
+    // What was asked from outside opens the editor on a new note, once; the lock stands before this page.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/note/EditActivity.kt#L219-L224
+    LaunchedEffect(asked) {
+        val intent = asked ?: return@LaunchedEffect
+        val note = when (intent.action) {
+            Intent.ACTION_SEND,
+            Intent.ACTION_SEND_MULTIPLE -> withContext(Dispatchers.IO) { intent.generateBaseNote(context.applicationContext) }
+            else -> null
+        }
+        used()
+        if (note?.isEmpty == true) {
+            if (screenName == NOTES) activity?.finish()
+            return@LaunchedEffect
+        }
+        // The note being written reaches the disk before another takes its place.
+        AppGraph.flushPendingWrite()
+        create(if (intent.action == ACTION_NEW_LIST) NoteType.LIST else NoteType.NOTE)
+        shared = note != null
+        filling = note
     }
 
     val body: @Composable () -> Unit = {
@@ -408,6 +494,7 @@ private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry
             }
             KeptPage(pages, values, key, kept) { when (current) {
                 Screen.Notes -> NotesListScreen(
+                    moves = moves,
                     folder = folder,
                     label = labelFilter.ifEmpty { null },
                     query = query,
@@ -418,6 +505,7 @@ private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry
                     onFolder = { f -> folderName = f.name; labelFilter = ""; screenName = NOTES },
                     onLabel = { l -> labelFilter = l; folderName = Folder.NOTES.name; screenName = NOTES },
                     dockOrder = settings.dockOrder,
+                    sort = settings.notesSort,
                     timestamp = settings.noteTimestamp,
                     onDockReorder = { order ->
                         AppGraph.appScope.userWrite(context) { AppGraph.settings.setDockOrder(order) }
@@ -429,24 +517,26 @@ private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry
                         screenName = NOTES
                     },
                     onSettings = { screenName = SETTINGS },
+                    autoRemoveDeletedNotesAfterDays = settings.autoRemoveDeletedNotesAfterDays,
                     onOpen = { id ->
+                        shared = false
+                        filling = null
+                        editorSearch = query
                         editorId = id
                         editorType = NoteType.NOTE.name
                         editorSession++
                         screenName = EDITOR
                     },
-                    onCreate = { type ->
-                        editorId = 0L
-                        editorType = type.name
-                        editorSession++
-                        screenName = EDITOR
-                    },
+                    onCreate = create,
                 )
                 is Screen.Editor -> NoteEditorScreen(
                     noteId = current.noteId,
                     newType = current.type,
                     timestamp = settings.noteTimestamp,
-                    onClose = { screenName = NOTES },
+                    onClose = { if (shared) activity?.finish() else screenName = NOTES },
+                    moves = moves,
+                    initialSearch = editorSearch,
+                    shared = filling,
                 )
                 // No arrow on either page: the system back leaves them (the BackHandler above).
                 Screen.Settings -> SettingsScreen(
@@ -464,6 +554,11 @@ private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry
     body()
 }
 
+/** The icon's shortcuts (res/xml/shortcuts.xml). */
+internal const val ACTION_NEW_NOTE = "com.yaz.notes.action.NEW_NOTE"
+internal const val ACTION_NEW_LIST = "com.yaz.notes.action.NEW_LIST"
+
+private const val WAITING = "asked.waiting"
 private const val ROOT = "root"
 private const val NOTES = "notes"
 private const val EDITOR = "editor"

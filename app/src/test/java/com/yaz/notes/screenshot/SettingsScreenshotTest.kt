@@ -84,6 +84,11 @@ class SettingsScreenshotTest : ScreenshotBase() {
         "settings_appearance_largest", AppSettings(textScale = 1.3f), night = false
     )
 
+    // The Notes section, as security() and backup() beside it, from Frontr's SettingsScreenshotTest:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt
+    @Test
+    fun notes() = settings("settings_notes", "Notes")
+
     @Test
     fun security() = settings("settings_security", "Security")
 

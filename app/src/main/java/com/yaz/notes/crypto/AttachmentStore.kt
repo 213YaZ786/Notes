@@ -3,6 +3,7 @@ package com.yaz.notes.crypto
 import android.content.Context
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -29,20 +30,76 @@ class AttachmentStore(context: Context) {
     /**
      * Encrypts [input] into a new file and returns its name. The stream stays
      * open: the caller owns it, which matters when it is one entry of a zip.
+     * A stream longer than [maxCount] bytes, or without end, is stopped there:
+     * [PastLimitException], and no file is left. -1 reads all of it.
      */
-    suspend fun write(input: InputStream): String = withContext(Dispatchers.IO) {
+    suspend fun write(input: InputStream, maxCount: Long = -1): String = withContext(Dispatchers.IO) {
         directory.mkdirs()
         val name = newName()
         val file = File(directory, name)
+        // One byte more than allowed is read, so a stream of exactly the limit passes.
+        val bounded = if (maxCount < 0) input else BoundedInputStream(input, maxCount + 1)
         try {
             file.outputStream().use { output ->
-                FileCrypto.encrypt(KeyVault.mediaKey(appContext), input, output)
+                FileCrypto.encrypt(KeyVault.mediaKey(appContext), bounded, output)
             }
         } catch (e: Exception) {
             file.delete()
             throw e
         }
         name
+    }
+
+    class PastLimitException : IOException("a stream past its limit")
+
+    /**
+     * Apache Commons IO's BoundedInputStream, its onMaxLength throwing: nothing past [maxCount] is pulled.
+     * https://raw.githubusercontent.com/apache/commons-io/master/src/main/java/org/apache/commons/io/input/BoundedInputStream.java#L482-L484
+     * https://raw.githubusercontent.com/apache/commons-io/master/src/main/java/org/apache/commons/io/input/BoundedInputStream.java#L540-L580
+     * https://raw.githubusercontent.com/apache/commons-io/master/src/main/java/org/apache/commons/io/input/BoundedInputStream.java#L635-L637
+     * (Apache-2.0, The Apache Software Foundation)
+     * not ported: skip, available, afterRead (platform: encryption only reads)
+     */
+    private class BoundedInputStream(input: InputStream, private val maxCount: Long) : FilterInputStream(input) {
+        private var count = 0L
+
+        private fun isMaxCount() = maxCount >= 0 && count >= maxCount
+
+        private fun onMaxLength(): Nothing = throw PastLimitException()
+
+        override fun read(): Int {
+            if (isMaxCount()) onMaxLength()
+            val b = super.read()
+            if (b >= 0) count++
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (isMaxCount()) onMaxLength()
+            val n = super.read(b, off, toReadLen(len.toLong()).toInt())
+            if (n > 0) count += n
+            return n
+        }
+
+        private fun toReadLen(len: Long) = if (maxCount >= 0) minOf(len, maxCount - count) else len
+    }
+
+    /**
+     * [name]'s sealed file copied into a new one of its own, whose name is returned, a buffer at a time, never the
+     * whole of it in memory nor in clear. The copy opens with the same key, and deleting either leaves the other. A
+     * copy that fails leaves nothing behind. Kotlin's File.copyTo, called as it is:
+     * https://raw.githubusercontent.com/JetBrains/kotlin/master/libraries/stdlib/jvm/src/kotlin/io/files/Utils.kt#copyTo
+     * not ported: copyTo (platform: the standard library's own)
+     */
+    suspend fun copy(name: String): String = withContext(Dispatchers.IO) {
+        val target = newName()
+        try {
+            File(directory, name).copyTo(target = File(directory, target), overwrite = false)
+        } catch (e: Exception) {
+            File(directory, target).delete()
+            throw e
+        }
+        target
     }
 
     /** Writes the clear content of [name] into [output], without holding it in memory. */

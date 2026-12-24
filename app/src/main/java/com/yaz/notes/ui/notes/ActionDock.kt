@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -156,6 +157,7 @@ internal interface AppBarScope {
         checked: Boolean = false,
         keepFocus: Boolean = false,
         danger: Boolean = false,
+        enabled: Boolean = true,
     )
 
     fun customItem(
@@ -178,8 +180,9 @@ private class AppBarScopeImpl : AppBarScope {
         checked: Boolean,
         keepFocus: Boolean,
         danger: Boolean,
+        enabled: Boolean,
     ) {
-        items.add(ClickableAppBarItem(icon, label, onClick, checked, keepFocus, danger))
+        items.add(ClickableAppBarItem(icon, label, onClick, checked, keepFocus, danger, enabled))
     }
 
     override fun customItem(
@@ -202,9 +205,8 @@ internal sealed interface AppBarItem {
 
 /**
  * A button of the row, a row of the menu when it does not fit. [checked] draws it on; [keepFocus] is touched without
- * taking the focus, so a selection in the note stays as it is.
+ * taking the focus, so a selection in the note stays as it is. Not [enabled], it is dimmed in the row, never gone.
  * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/AppBarDsl.kt#ClickableAppBarItem
- * not ported: enabled (platform: every action is enabled)
  */
 internal class ClickableAppBarItem(
     private val icon: Int,
@@ -213,10 +215,11 @@ internal class ClickableAppBarItem(
     private val checked: Boolean = false,
     private val keepFocus: Boolean = false,
     val danger: Boolean = false,
+    private val enabled: Boolean = true,
 ) : AppBarItem {
     @Composable
     override fun AppbarContent() {
-        DockButton(icon, label, onClick, checked, keepFocus)
+        DockButton(icon, label, onClick, checked, keepFocus, enabled)
     }
 
     @Composable
@@ -390,17 +393,20 @@ private class OverflowMeasurePolicy(
 
 /** A round button of a dock, 48 dp wide and high, its ripple a circle. */
 @Composable
-private fun DockButton(
+internal fun DockButton(
     icon: Int,
     label: Int,
     onClick: () -> Unit,
     checked: Boolean = false,
     keepFocus: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val haptics = LocalHapticFeedback.current
     val press by rememberUpdatedState {
-        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        onClick()
+        if (enabled) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onClick()
+        }
     }
     val container = when {
         !checked -> Color.Transparent
@@ -418,6 +424,7 @@ private fun DockButton(
                     Modifier
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
+                            if (!enabled) disabled()
                             onClick {
                                 press()
                                 true
@@ -425,7 +432,7 @@ private fun DockButton(
                         }
                         .pointerInput(Unit) { detectTapGestures { press() } }
                 } else {
-                    Modifier.clickable(role = Role.Button) { press() }
+                    Modifier.clickable(enabled = enabled, role = Role.Button) { press() }
                 },
             ),
         contentAlignment = Alignment.Center,
@@ -433,7 +440,12 @@ private fun DockButton(
         Icon(
             painter = painterResource(icon),
             contentDescription = stringResource(label),
-            tint = if (checked) MaterialTheme.colorScheme.onSecondaryContainer else LocalContentColor.current,
+            // Material's disabled content: the icon button's colour at 38 percent.
+            tint = when {
+                checked -> MaterialTheme.colorScheme.onSecondaryContainer
+                !enabled -> LocalContentColor.current.copy(alpha = 0.38f)
+                else -> LocalContentColor.current
+            },
         )
     }
 }

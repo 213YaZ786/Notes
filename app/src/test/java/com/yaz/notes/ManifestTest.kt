@@ -135,13 +135,28 @@ class ManifestTest {
         assertFalse(manifest.permissions().any { it.startsWith("com.yaz.store.debug") })
     }
 
-    // The launcher's intent carries MAIN and LAUNCHER, so MainActivity's one filter still takes it.
+    // The launcher's filter, then what a note takes from a share, and no other: no VIEW.
     @Test
-    fun `MainActivity keeps the launcher's filter`() {
+    fun `MainActivity takes the launcher and these shares alone`() {
         val main = component("activity", "com.yaz.notes.MainActivity")
         assertEquals("true", main.attr("exported"))
-        assertEquals(setOf("android.intent.action.MAIN"), actions(main))
-        assertEquals(setOf("android.intent.category.LAUNCHER"), main.all("category").map { it.attr("name") }.toSet())
+        val filters = main.all("intent-filter").map { filter ->
+            Triple(
+                actions(filter).single(),
+                filter.all("category").map { it.attr("name") }.toSet(),
+                filter.all("data").map { it.attr("mimeType") }.toSet(),
+            )
+        }
+        val default = setOf("android.intent.category.DEFAULT")
+        assertEquals(
+            listOf(
+                Triple("android.intent.action.MAIN", setOf("android.intent.category.LAUNCHER"), emptySet()),
+                Triple("android.intent.action.SEND", default, setOf("text/plain", "text/markdown", "image/*")),
+                Triple("android.intent.action.SEND_MULTIPLE", default, setOf("image/*")),
+            ),
+            filters,
+        )
+        assertEquals("@xml/shortcuts", main.all("meta-data").single().attr("resource"))
     }
 
     // Reached only by the app's own explicit bind (SafeImages): not exported, no filter, so the bind is never checked

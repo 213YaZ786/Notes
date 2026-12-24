@@ -18,6 +18,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.notes.R
+import com.yaz.notes.model.AppSettings
+import com.yaz.notes.ui.SettingsScreen
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.performScrollTo
 import com.yaz.notes.model.Attachment
 import com.yaz.notes.model.AttachmentKind
 import com.yaz.notes.ui.PasswordDialog
@@ -44,6 +49,54 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(application = android.app.Application::class, sdk = [36])
 class DialogsScreenshotTest : ScreenshotBase() {
+
+    // Settings' "Sort notes" tile tapped: the seven orders. As colour() below, from Frontr's PostMenuScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostMenuScreenshotTest.kt#PostMenuScreenshotTest
+    // not ported: PostMenuScreenshotTest (the class above is this file's port)
+    @Test
+    fun sort() {
+        val shelf = Shelf.empty(compose.activity.applicationContext)
+        try {
+            val interact = {
+                // On a phone the section is folded; on a wide window another one is the page.
+                if (compose.onAllNodesWithText("Sort notes").fetchSemanticsNodes().isEmpty()) {
+                    compose.onAllNodesWithText("Notes").onFirst().performClick()
+                    compose.waitForIdle()
+                }
+                compose.onAllNodesWithText("Sort notes").onFirst().performScrollTo().performClick()
+                Unit
+            }
+            captureAll("dialogs_sort", interact = interact, window = true) {
+                SettingsScreen(settings = AppSettings(), onDiagnostics = {}, repository = shelf.settings)
+            }
+        } finally {
+            shelf.close()
+        }
+    }
+
+    // Settings' "Empty the trash" tile tapped: the four delays. As sort() above, from Frontr's
+    // PostMenuScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostMenuScreenshotTest.kt#PostMenuScreenshotTest
+    // not ported: PostMenuScreenshotTest (the class above is this file's port)
+    @Test
+    fun trashDelay() {
+        val shelf = Shelf.empty(compose.activity.applicationContext)
+        try {
+            val interact = {
+                if (compose.onAllNodesWithText("Empty the trash").fetchSemanticsNodes().isEmpty()) {
+                    compose.onAllNodesWithText("Notes").onFirst().performClick()
+                    compose.waitForIdle()
+                }
+                compose.onAllNodesWithText("Empty the trash").onFirst().performScrollTo().performClick()
+                Unit
+            }
+            captureAll("dialogs_trash_delay", interact = interact, window = true) {
+                SettingsScreen(settings = AppSettings(), onDiagnostics = {}, repository = shelf.settings)
+            }
+        } finally {
+            shelf.close()
+        }
+    }
 
     @Test
     fun colour() = captureAll("dialog_colour", window = true) { ColorDialog(selected = null, onDismiss = {}, onPick = {}) }

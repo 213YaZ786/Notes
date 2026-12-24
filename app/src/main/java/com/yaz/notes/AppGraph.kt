@@ -148,7 +148,10 @@ object AppGraph {
                 val elapsedMs = (System.nanoTime() - started) / 1_000_000
                 log.info("database", "opened encrypted in $elapsedMs ms, $count notes, schema 1")
 
-                val purge = notes.purgeTrash()
+                // The delay chosen in Settings, 0 for never. Settings that cannot be read throw here: nothing is
+                // purged. Only now, at the start: nothing runs in the background.
+                // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotallyXPreferences.kt#autoRemoveDeletedNotesAfterDays
+                val purge = notes.purgeTrash(settings.current().autoRemoveDeletedNotesAfterDays)
                 if (purge.notes > 0) {
                     log.info("database", "trash purged: ${purge.notes} notes")
                 }

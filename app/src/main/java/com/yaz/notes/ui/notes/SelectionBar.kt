@@ -38,6 +38,7 @@ fun SelectionBar(
     onRestore: () -> Unit,
     onDeleteForever: () -> Unit,
     onExport: () -> Unit,
+    onDuplicate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val actions = buildList {
@@ -58,6 +59,7 @@ fun SelectionBar(
                 add(Triple(R.drawable.ic_palette, R.string.action_color, onColor))
                 add(Triple(R.drawable.ic_label, R.string.action_labels, onLabels))
                 add(Triple(R.drawable.ic_export, R.string.action_export, onExport))
+                add(Triple(R.drawable.ic_content_copy, R.string.action_duplicate, onDuplicate))
                 add(Triple(R.drawable.ic_delete, R.string.action_delete, onTrash))
             }
             Folder.NOTES -> {
@@ -65,6 +67,7 @@ fun SelectionBar(
                 add(Triple(R.drawable.ic_palette, R.string.action_color, onColor))
                 add(Triple(R.drawable.ic_label, R.string.action_labels, onLabels))
                 add(Triple(R.drawable.ic_export, R.string.action_export, onExport))
+                add(Triple(R.drawable.ic_content_copy, R.string.action_duplicate, onDuplicate))
                 add(Triple(R.drawable.ic_archive, R.string.action_archive, onArchive))
                 add(Triple(R.drawable.ic_delete, R.string.action_delete, onTrash))
             }
@@ -113,4 +116,4 @@ fun SelectionBar(
     }
 }
 
-private val ALWAYS_IN_MORE = setOf(R.drawable.ic_palette, R.drawable.ic_label, R.drawable.ic_export)
+private val ALWAYS_IN_MORE = setOf(R.drawable.ic_palette, R.drawable.ic_label, R.drawable.ic_export, R.drawable.ic_content_copy)

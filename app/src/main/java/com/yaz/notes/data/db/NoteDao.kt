@@ -45,36 +45,43 @@ abstract class NoteDao {
     /**
      * The search stays in the place shown: a label's page searches that label outside the trash, any other page the
      * [folders] it gives. A result from elsewhere would be acted on as if it were there, "Empty the trash" included.
-     * Full text over notes_fts where the source matches with LIKE.
+     * Full text over notes_fts where the source matches with LIKE, and [held], the labels whose name holds what is
+     * typed, whose notes are found too. "id IN" rather than joins, so a note found both ways comes once.
      * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/dao/BaseNoteDao.kt#getByKeyword
      */
-    fun getByKeyword(keyword: String, folders: List<String>, label: String?): Flow<List<NoteWithChildren>> {
+    fun getByKeyword(
+        keyword: String,
+        folders: List<String>,
+        label: String?,
+        held: List<String> = emptyList(),
+    ): Flow<List<NoteWithChildren>> {
         val result =
             when (label) {
-                null -> getByKeywordImpl(keyword, folders)
-                else -> getByKeywordImpl(keyword, label)
+                null -> getByKeywordImpl(keyword, folders, held)
+                else -> getByKeywordImpl(keyword, label, held)
             }
         return result
     }
 
     @Transaction
     @Query(
-        "SELECT notes.* FROM notes " +
-            "JOIN notes_fts ON notes.id = notes_fts.rowid " +
-            "JOIN note_labels ON notes.id = note_labels.noteId " +
-            "WHERE notes_fts MATCH :keyword AND note_labels.labelName = :label AND notes.folder != 'DELETED' " +
-            "ORDER BY notes.pinned DESC, notes.modifiedAt DESC",
+        "SELECT * FROM notes " +
+            "WHERE (id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH :keyword) " +
+            "OR id IN (SELECT noteId FROM note_labels WHERE labelName IN (:held))) " +
+            "AND id IN (SELECT noteId FROM note_labels WHERE labelName = :label) AND folder != 'DELETED' " +
+            "ORDER BY pinned DESC, modifiedAt DESC",
     )
-    abstract fun getByKeywordImpl(keyword: String, label: String): Flow<List<NoteWithChildren>>
+    abstract fun getByKeywordImpl(keyword: String, label: String, held: List<String>): Flow<List<NoteWithChildren>>
 
     @Transaction
     @Query(
-        "SELECT notes.* FROM notes " +
-            "JOIN notes_fts ON notes.id = notes_fts.rowid " +
-            "WHERE notes_fts MATCH :keyword AND notes.folder IN (:folders) " +
-            "ORDER BY notes.pinned DESC, notes.modifiedAt DESC",
+        "SELECT * FROM notes " +
+            "WHERE (id IN (SELECT rowid FROM notes_fts WHERE notes_fts MATCH :keyword) " +
+            "OR id IN (SELECT noteId FROM note_labels WHERE labelName IN (:held))) " +
+            "AND folder IN (:folders) " +
+            "ORDER BY pinned DESC, modifiedAt DESC",
     )
-    abstract fun getByKeywordImpl(keyword: String, folders: List<String>): Flow<List<NoteWithChildren>>
+    abstract fun getByKeywordImpl(keyword: String, folders: List<String>, held: List<String>): Flow<List<NoteWithChildren>>
 
     @Transaction
     @Query("SELECT * FROM notes WHERE id = :id")

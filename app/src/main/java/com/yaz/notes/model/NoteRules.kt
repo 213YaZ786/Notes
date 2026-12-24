@@ -7,6 +7,21 @@ object NoteRules {
     const val TRASH_DAYS = 30
     private const val DAY_MS = 24L * 60 * 60 * 1000
 
+    /**
+     * NotallyX's longest body, told by its size: the most characters a note's text takes, read from a share.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/dao/BaseNoteDao.kt#MAX_BODY_CHAR_LENGTH
+     * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+     */
+    private const val MAX_BODY_SIZE_MB = 1.5
+    val MAX_BODY_CHAR_LENGTH = MAX_BODY_SIZE_MB.charLimit()
+
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/MiscExtensions.kt#charLimit
+    private fun Double.charLimit(): Int {
+        val totalBytes = (this * 1024 * 1024).toInt()
+        val minChars = totalBytes / 4 // Every character is an Emoji/Complex
+        return minChars
+    }
+
     private val spaces = Regex("\\s+")
 
     /** Trimmed, single spaced, at most 50 characters, or null when nothing is left. */

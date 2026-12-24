@@ -14,19 +14,30 @@ object FtsQuery {
     const val MAX_TERM_LENGTH = 64
 
     fun build(input: String): String? {
-        val terms = ArrayList<String>()
-        val current = StringBuilder()
-        fun flush() {
-            if (current.isNotEmpty() && terms.size < MAX_TERMS) {
-                terms.add(current.toString().take(MAX_TERM_LENGTH))
-            }
-            current.setLength(0)
-        }
-        for (char in input) {
-            if (char.isLetterOrDigit()) current.append(char) else flush()
-        }
-        flush()
+        val terms = splitIntoFtsTokens(input)
         if (terms.isEmpty()) return null
         return terms.joinToString(separator = " ") { term -> "\"$term*\"" }
+    }
+
+    /**
+     * The words of [s], what [build] asks the index for and what is lit where they are found: ContactsProvider's
+     * splitIntoFtsTokens, split on everything but letters and digits, and capped.
+     * https://raw.githubusercontent.com/aosp-mirror/platform_packages_providers_contactsprovider/master/src/com/android/providers/contacts/SearchIndexManager.java#splitIntoFtsTokens
+     * (Apache-2.0, The Android Open Source Project)
+     */
+    fun splitIntoFtsTokens(s: String): List<String> {
+        val ret = ArrayList<String>()
+        val token = StringBuilder()
+        fun flush() {
+            if (token.isNotEmpty() && ret.size < MAX_TERMS) {
+                ret.add(token.toString().take(MAX_TERM_LENGTH))
+            }
+            token.setLength(0)
+        }
+        for (char in s) {
+            if (char.isLetterOrDigit()) token.append(char) else flush()
+        }
+        flush()
+        return ret
     }
 }

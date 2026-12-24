@@ -36,7 +36,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import com.yaz.notes.model.ListItem
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,12 +68,19 @@ internal const val NOTE_WASH = 0.6f
 private val SELECTED_OUTLINE = 3.5.dp
 
 @Composable
-fun NoteCard(
+internal fun NoteCard(
     note: Note,
     timestamp: NoteTimestamp,
     selected: Boolean,
     modifier: Modifier = Modifier,
+    // What a search found in this note, lit; null outside a search.
+    found: NoteFound? = null,
 ) {
+    // A word found, on the theme's own pair, which reads on every note colour.
+    val highlight = SpanStyle(
+        background = MaterialTheme.colorScheme.tertiaryContainer,
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+    )
     // No gesture lives here. The wall reads taps, long presses and the
     // selection sweep in one place, because a detector on the card would
     // race the one on the grid for the same long press.
@@ -158,6 +169,8 @@ fun NoteCard(
                 WrappedName(
                     text = note.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold, textDirection = TextDirection.Content),
+                    lit = found?.title.orEmpty(),
+                    litStyle = highlight,
                 )
             }
             when (note.type) {
@@ -168,24 +181,27 @@ fun NoteCard(
                         // editor. A link keeps its underline in the card's
                         // text colour, so it reads on every ground.
                         // Only what the preview can show is laid out; annotate clips the spans to it.
+                        // In a search, the part around the word found, whole, as NotallyX's showSearchSnippet.
                         text = annotate(
-                            text = note.body.truncate(PREVIEW_CHARS).toString(),
-                            spans = note.spans,
+                            text = found?.body ?: note.body.truncate(PREVIEW_CHARS).toString(),
+                            spans = if (found?.body != null) found.spans else note.spans,
                             linkColor = font,
-                        ),
+                        ).highlight(found?.bodyLit.orEmpty(), highlight),
                         style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
-                        maxLines = PREVIEW_LINES,
+                        maxLines = if (found?.body != null) Int.MAX_VALUE else PREVIEW_LINES,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                NoteType.LIST -> ListPreview(note)
+                NoteType.LIST -> ListPreview(note, found, highlight)
             }
             if (note.labels.isNotEmpty()) {
                 // A label's name is never cut: the names wrap under one another.
                 WrappedName(
                     text = note.labels.joinToString(separator = "   "),
                     style = MaterialTheme.typography.labelSmall.copy(textDirection = TextDirection.Content),
+                    lit = found?.labels.orEmpty(),
+                    litStyle = highlight,
                 )
             }
         }
@@ -217,22 +233,57 @@ private fun NoteStamp(at: Long, format: NoteTimestamp) {
 }
 
 /**
+ * NotallyX's highlight: the places of [occurrences] drawn over [style]'s ground, on the text as it is styled.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/misc/highlightableview/HighlightableTextView.kt#highlight
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ */
+internal fun AnnotatedString.highlight(occurrences: List<Pair<Int, Int>>, style: SpanStyle): AnnotatedString {
+    if (occurrences.isEmpty()) return this
+    return buildAnnotatedString {
+        append(this@highlight)
+        for ((startIdx, endIdx) in occurrences) {
+            if (startIdx < endIdx && endIdx <= this@highlight.length) addStyle(style, startIdx, endIdx)
+        }
+    }
+}
+
+/**
+ * NotallyX's bindListSearch: which lines of a list a card shows, those around the first one that holds a word of
+ * [keywords]; null when none does, the list then shown from its start.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/main/BaseNoteVH.kt#bindListSearch
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * not ported: bindList, bindItemsRemaining, handleChecked (in app/src/main/java/com/yaz/notes/ui/notes/NoteCard.kt#ListPreview)
+ * not ported: highlight (in app/src/main/java/com/yaz/notes/ui/notes/NoteSearch.kt#bind)
+ * not ported: updateLayoutParams (platform: Compose padding on the row)
+ */
+internal fun bindListSearch(initializedItems: List<ListItem>, keywords: List<String>): IntRange? {
+    val keywordItemIdx = initializedItems.indexOfFirst {
+        it.body.findAllOccurrences(keywords, wordStart = true).isNotEmpty()
+    }
+    if (keywordItemIdx == -1) return null
+    val startItemIdx = (keywordItemIdx - SEARCH_SNIPPET_ITEM_LINES).coerceAtLeast(0)
+    val endItemIdx = (keywordItemIdx + SEARCH_SNIPPET_ITEM_LINES).coerceAtMost(initializedItems.lastIndex)
+    return startItemIdx..endItemIdx
+}
+
+/**
  * The first lines of a checklist, an empty box or a ticked one before each, as tall as a line of its text and in the
  * note's text colour, an indented line pushed in; then how many are left.
  * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/main/BaseNoteVH.kt#bindList
  * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
- * not ported: bindListSearch (platform: the wall highlights nothing)
+ * not ported: bindListSearch (in app/src/main/java/com/yaz/notes/ui/notes/NoteCard.kt#bindListSearch)
  * not ported: bindItemsRemaining (platform: the line below the list)
  * not ported: forceShowFirstItem (platform: the constant is never below one)
  * not ported: setTextSizeSp, updatePadding (platform: theme styles and Compose spacing)
  * not ported: updateLayoutParams (platform: Compose padding on the row)
  */
 @Composable
-private fun ListPreview(note: Note) {
-    val filteredList = note.items.take(PREVIEW_ITEMS)
+private fun ListPreview(note: Note, found: NoteFound?, style: SpanStyle) {
+    // In a search, the lines around the one found, each shown whole.
+    val filteredList = found?.items ?: note.items.take(PREVIEW_ITEMS)
     val box = with(LocalDensity.current) { MaterialTheme.typography.bodyMedium.lineHeight.toDp() }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (item in filteredList) {
+        filteredList.forEachIndexed { index, item ->
             Row(modifier = Modifier.padding(start = if (item.indent > 0) 20.dp else 0.dp)) {
                 Icon(
                     painter = painterResource(handleChecked(item.checked)),
@@ -242,10 +293,11 @@ private fun ListPreview(note: Note) {
                     tint = LocalContentColor.current,
                 )
                 Text(
-                    text = item.body.truncate(PREVIEW_CHARS).toString(),
+                    text = AnnotatedString(item.body.truncate(PREVIEW_CHARS).toString())
+                        .highlight(found?.itemsLit?.getOrNull(index).orEmpty(), style),
                     style = MaterialTheme.typography.bodyMedium.copy(textDirection = TextDirection.Content),
                     fontFamily = FontFamily.Default,
-                    maxLines = 2,
+                    maxLines = if (found?.items != null) Int.MAX_VALUE else 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )
@@ -326,6 +378,8 @@ internal fun WrappedName(
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
     textAlign: TextAlign? = null,
+    lit: List<Pair<Int, Int>> = emptyList(),
+    litStyle: SpanStyle = SpanStyle(),
 ) {
     BoxWithConstraints(modifier) {
         val size = rememberGroupLabelSize(listOf(text), style, maxWidth)
@@ -333,6 +387,6 @@ internal fun WrappedName(
         val lineHeight = if (style.lineHeight.isSp && style.fontSize.isSp && size.isSp) style.lineHeight * (size.value / style.fontSize.value) else style.lineHeight
         // A user's name takes the width, so its own direction decides its side.
         val width = if (style.textDirection == TextDirection.Content) Modifier.fillMaxWidth() else Modifier
-        Text(text, modifier = width, style = style.copy(fontSize = size, lineHeight = lineHeight), color = color, textAlign = textAlign)
+        Text(AnnotatedString(text).highlight(lit, litStyle), modifier = width, style = style.copy(fontSize = size, lineHeight = lineHeight), color = color, textAlign = textAlign)
     }
 }

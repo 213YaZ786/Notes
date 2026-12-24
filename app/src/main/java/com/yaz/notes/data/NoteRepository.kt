@@ -1,5 +1,8 @@
 package com.yaz.notes.data
 
+import android.content.Context
+import com.yaz.notes.R
+import com.yaz.notes.crypto.AttachmentStore
 import com.yaz.notes.data.db.NoteRows
 import com.yaz.notes.data.db.NotesDatabase
 import com.yaz.notes.data.db.AttachmentEntity
@@ -12,9 +15,15 @@ import com.yaz.notes.model.Note
 import com.yaz.notes.model.NoteColor
 import com.yaz.notes.model.NoteRules
 import com.yaz.notes.model.NoteType
+import com.yaz.notes.ui.notes.findAllOccurrences
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /**
  * The only door to the notes. Screens never see an entity.
@@ -44,10 +53,64 @@ class NoteRepository(
      * Notes of the place shown matching every word typed, as prefixes: from the notes without a label, the notes and
      * the archive; with a label, that label outside the trash; from the archive or the trash, that place only.
      */
-    fun search(text: String, folder: Folder = Folder.NOTES, label: String? = null): Flow<List<Note>> {
-        val match = FtsQuery.build(text) ?: return flowOf(emptyList())
+    fun search(text: String, folder: Folder = Folder.NOTES, label: String? = null): Flow<List<Note>> =
+        getSearchResults(text.trim(), folder, label)
+
+    /**
+     * Quillpad's getSearchResults: a note is found by its words or by a label whose name holds what is typed. The
+     * words are matched by the database's index; the names here, folded the same way.
+     * https://raw.githubusercontent.com/quillpad/quillpad/master/app/src/main/java/org/qosp/notes/ui/search/SearchViewModel.kt#getSearchResults
+     * (GPL-3.0, Quillpad's authors)
+     * not ported: isList, taskList, content, title (platform: the database's full text index matches them)
+     * not ported: attachments' description, notebooks (platform: Notes has neither of them)
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun getSearchResults(searchKey: String, folder: Folder, label: String?): Flow<List<Note>> {
+        val match = FtsQuery.build(searchKey) ?: return flowOf(emptyList())
         val folders = if (folder == Folder.NOTES) listOf(Folder.NOTES, Folder.ARCHIVED) else listOf(folder)
-        return notes.getByKeyword(match, folders.map { it.name }, label).map { rows -> rows.map { it.toModel() } }
+        fun String.matches(): Boolean = findAllOccurrences(searchKey).isNotEmpty()
+        return labels.observeAll()
+            .map { tags -> tags.filter { it.matches() } }
+            .distinctUntilChanged()
+            .flatMapLatest { tags -> notes.getByKeyword(match, folders.map { it.name }, label, tags) }
+            .map { rows -> rows.map { it.toModel() } }
+    }
+
+    /**
+     * NotallyX's duplicateNotes: a copy of each note with its title marked and today's dates, all else kept. A note
+     * owns its files and takes them with it when it is deleted, so each copy gets files of its own; the notes go in
+     * whole or not at all, and on a failure the files already made are removed.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/main/fragment/NotesFragmentViewModel.kt#duplicateNotes
+     * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+     * not ported: deepCopy (platform: Kotlin's copy of immutable data)
+     */
+    suspend fun duplicateNotes(notes: Collection<Note>, app: Context, attachments: AttachmentStore): Int {
+        val now = clock()
+        val made = mutableListOf<String>()
+        try {
+            val copies: List<Note> = notes.map { original ->
+                original.copy(
+                    id = 0L,
+                    title =
+                        if (original.title.isNotEmpty()) {
+                            app.getString(R.string.copy_of, original.title)
+                        } else {
+                            app.getString(R.string.copy_untitled)
+                        },
+                    createdAt = now,
+                    modifiedAt = now,
+                    attachments = original.attachments.map { file ->
+                        val name = attachments.copy(file.fileName)
+                        made.add(name)
+                        file.copy(id = 0L, fileName = name, createdAt = now)
+                    },
+                )
+            }
+            return importBackup(copies, emptyList())
+        } catch (e: Throwable) {
+            withContext(NonCancellable) { made.forEach { attachments.delete(it) } }
+            throw e
+        }
     }
 
     suspend fun count(): Int = notes.count()
@@ -92,6 +155,20 @@ class NoteRepository(
 
     /** Back to the main list, from the archive or the trash. */
     suspend fun restore(ids: List<Long>) = notes.moveTo(ids, Folder.NOTES.name, null)
+
+    /**
+     * Each of [notes] back to the folder it is given with, the trash with the day it went in: NotallyX's moveBaseNotes
+     * of the ids to the folder they came from, one call for each folder.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/main/fragment/NotesFragmentViewModel.kt#moveBaseNotes
+     * not ported: actionMode, callable (platform: no action mode here)
+     */
+    suspend fun moveBaseNotes(notes: List<Note>) {
+        notes.groupBy { it.folder to it.deletedAt }.forEach { (place, moved) ->
+            val ids = moved.map { it.id }
+            val folder = place.first
+            this.notes.moveTo(ids, folder.name, place.second)
+        }
+    }
 
     /** Deletes those of [ids] that are in the trash. Returns the attachment files that must now be deleted. */
     suspend fun deleteForever(ids: List<Long>): List<String> = notes.deleteForever(ids)
@@ -160,8 +237,9 @@ class NoteRepository(
         labels.mapNotNull { NoteRules.normalizeLabel(it) }.map { LabelEntity(it) },
     )
 
-    /** Deletes notes in the trash for more than [days]. Returns their attachment files. */
+    /** Deletes notes in the trash for more than [days], none when [days] is 0, never. Returns their attachment files. */
     suspend fun purgeTrash(days: Int = NoteRules.TRASH_DAYS): PurgeResult {
+        if (days <= 0) return PurgeResult(notes = 0, files = emptyList())
         val expired = notes.expiredTrash(NoteRules.trashCutoff(clock(), days))
         val files = notes.deleteForever(expired)
         return PurgeResult(notes = expired.size, files = files)

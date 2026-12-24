@@ -28,6 +28,7 @@
     <string name="settings_timeout">Lock after leaving the app</string>
     <string name="settings_lock_now">Lock now</string>
     <string name="settings_appearance">Appearance</string>
+    <string name="settings_notes">Notes</string>
     <string name="settings_security">Security</string>
 
     <string name="lock_locked">Locked</string>
@@ -207,6 +208,24 @@
     <string name="settings_left_handed">Left-handed</string>
     <string name="settings_left_handed_summary">Buttons on the left</string>
     <string name="action_more">More</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_redo">Redo</string>
+    <string name="link_open">Open</string>
+    <string name="link_copy">Copy</string>
+    <string name="link_remove">Remove link</string>
+    <string name="link_no_app">Nothing can open it</string>
+    <plurals name="deleted_selected_notes">
+        <item quantity="one">Moved to trash</item>
+        <item quantity="other">%d moved to trash</item>
+    </plurals>
+    <plurals name="archived_selected_notes">
+        <item quantity="one">Archived</item>
+        <item quantity="other">%d archived</item>
+    </plurals>
+    <plurals name="restored_selected_notes">
+        <item quantity="one">Put back</item>
+        <item quantity="other">%d put back</item>
+    </plurals>
     <string name="settings_troubleshooting">Troubleshooting</string>
     <string name="settings_glass_summary">Buttons and panes in liquid glass</string>
     <string name="settings_lock_name">App lock</string>
@@ -223,4 +242,31 @@
     <string name="backup_working_short">Working</string>
     <string name="settings_diagnostics_value">Error log</string>
     <string name="settings_diagnostics_summary">The error log, with no note content</string>
-</resources>
+    <string name="action_duplicate">Duplicate</string>
+    <string name="copy_of">%1$s (copy)</string>
+    <string name="copy_untitled">Copy</string>
+    <string name="editor_menu_find">Find</string>
+    <string name="editor_menu_find_prev">Previous</string>
+    <string name="editor_menu_find_next">Next</string>
+    <string name="notes_sorted_by">Sort notes</string>
+    <string name="modified_date_descending">Latest change first</string>
+    <string name="modified_date_ascending">Oldest change first</string>
+    <string name="creation_date_descending">Newest note first</string>
+    <string name="creation_date_ascending">Oldest note first</string>
+    <string name="title_ascending">Title A to Z</string>
+    <string name="title_descending">Title Z to A</string>
+    <string name="color">Colour</string>
+    <!-- A share to Notes. -->
+    <string name="share_too_long">Too long, the end was left out</string>
+    <string name="share_too_many_pictures">Only %d pictures kept</string>
+    <string name="share_nothing">Nothing to add</string>
+    <!-- How long the trash keeps a note. -->
+    <plurals name="days">
+        <item quantity="one">After %d day</item>
+        <item quantity="other">After %d days</item>
+    </plurals>
+    <string name="off">Never</string>
+    <plurals name="trash_deleted_after">
+        <item quantity="one">Deleted after %d day</item>
+        <item quantity="other">Deleted after %d days</item>
+    </plurals></resources>

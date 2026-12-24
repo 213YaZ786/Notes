@@ -6,6 +6,7 @@ import com.yaz.notes.model.AppSettings
 import com.yaz.notes.model.DockItem
 import com.yaz.notes.model.LockMethod
 import com.yaz.notes.model.NoteTimestamp
+import com.yaz.notes.model.NotesSort
 import com.yaz.notes.model.SettingsCodec
 import com.yaz.notes.model.ThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +44,18 @@ class SettingsRepository(database: NotesDatabase) {
     // Left-handed, a switch of Appearance written as setPureBlack's:
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setPureBlack
     suspend fun setLeftHanded(enabled: Boolean) = put(SettingsCodec.encodeLeftHanded(enabled))
+
+    // NotallyX's put, its two rows.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotesSorting.kt#put
+    suspend fun setNotesSort(value: NotesSort) = SettingsCodec.encodeNotesSort(value).forEach { put(it) }
+
+    // NotallyX's save of its autoRemoveDeletedNotesAfterDays preference, a row here.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/Preference.kt#save
+    // not ported: sharedPreferences, edit, cachedValue, isCached, getData (platform: rows in the database)
+    suspend fun save(autoRemoveDeletedNotesAfterDays: Int) {
+        val value = autoRemoveDeletedNotesAfterDays.toString()
+        put(SettingsCodec.AUTO_REMOVE_DELETED_NOTES to value)
+    }
 
     suspend fun setDockOrder(order: List<DockItem>) = put(SettingsCodec.encodeDockOrder(order))
 
