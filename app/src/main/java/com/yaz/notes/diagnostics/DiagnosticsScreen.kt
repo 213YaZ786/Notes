@@ -42,6 +42,7 @@ import com.yaz.notes.ui.component.BoldButton
 import com.yaz.notes.ui.component.FloatingFrame
 import com.yaz.notes.ui.component.FloatingTop
 import com.yaz.notes.ui.component.PageGutter
+import com.yaz.notes.ui.glass.LocalGlass
 import java.time.ZoneId
 
 /**
@@ -126,7 +127,7 @@ fun DiagnosticsScreen() {
                     color = if (entry.level == Level.INFO) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
-                        MaterialTheme.colorScheme.error
+                        LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error
                     },
                     modifier = Modifier.padding(horizontal = PageGutter, vertical = 8.dp),
                 )

@@ -25,6 +25,7 @@ import com.yaz.notes.R
 import com.yaz.notes.model.LockMethod
 import com.yaz.notes.security.BiometricGate
 import com.yaz.notes.ui.component.BoldButton
+import com.yaz.notes.ui.glass.LocalGlass
 
 /**
  * Covers everything while the app is locked. It shows the app name and
@@ -70,14 +71,14 @@ fun LockScreen(method: LockMethod, onUnlocked: () -> Unit) {
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displaySmall,
-                color = MaterialTheme.colorScheme.primary,
+                color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
             )
             // A failed or cancelled unlock says so in the same line, in one line of the app's own words, never the
             // system's error text, which names sensors and error codes. The button does not move.
             Text(
                 text = stringResource(if (message == null) R.string.lock_locked else R.string.lock_failed),
                 style = MaterialTheme.typography.bodyLarge,
-                color = if (message == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                color = if (message == null) MaterialTheme.colorScheme.onSurfaceVariant else LocalGlass.current?.errorTint ?: MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 8.dp),
             )

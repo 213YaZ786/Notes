@@ -4,6 +4,7 @@ import com.yaz.notes.ui.component.BoldButton
 import com.yaz.notes.ui.component.QuietButton
 import com.yaz.notes.ui.component.ReadableMinSize
 import com.yaz.notes.ui.component.ZoneAlertDialog
+import com.yaz.notes.ui.component.focusedLabelColor
 import com.yaz.notes.ui.component.rememberDialogNameState
 import android.net.Uri
 import android.widget.Toast
@@ -21,6 +22,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -373,6 +375,8 @@ private fun DialogPasswordField(
         keyboard?.show()
     }
     OutlinedSecureTextField(
+        // the kit's label colour, readable on the dialog's pane at its worst (DialogNameField's)
+        colors = OutlinedTextFieldDefaults.colors(focusedLabelColor = focusedLabelColor()),
         state = state,
         // The kit's label: one line, shrinking first, never under ReadableMinSize, then an ellipsis.
         label = {

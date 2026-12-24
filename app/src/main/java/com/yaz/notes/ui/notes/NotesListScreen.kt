@@ -877,7 +877,7 @@ private fun SectionLabel(text: String, direction: TextDirection = TextDirection.
         text = text,
         style = MaterialTheme.typography.labelLarge.copy(textDirection = direction),
         // Every title in the accent (the user, 2026-10-31), as Modules' SettingsSectionTitle.
-        color = MaterialTheme.colorScheme.primary,
+        color = LocalGlass.current?.headingTint ?: MaterialTheme.colorScheme.primary,
         // At the grid's gutter, with the cards.
         modifier = modifier.padding(top = 10.dp, bottom = 2.dp),
     )
