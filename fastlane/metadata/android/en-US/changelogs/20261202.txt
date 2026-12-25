@@ -1,10 +1,10 @@
 New
-Undo and redo. Find in a note, found words lit, labels searched. Sort, duplicate. Links open. Undo after trash or archive. Share a text or a picture to Notes. New note and New list from the icon. Left-handed. The trash's delay.
+Checklists: lines moved, hung under another, ticked ones last. A list made a note and back. Import from Google Keep, Quillpad, text and Markdown. Undo and redo. Find in a note. Sort, duplicate. Links open. Undo after trash or archive. Share to Notes. Left-handed.
 
 Fixes
 A search in the trash no longer shows other notes.
 A note being written survives a turn, the lock and a full disk.
-Arabic text reads from the right.
+Arabic reads from the right.
 
 Security
 Shared files, backups and pictures checked and bounded.
