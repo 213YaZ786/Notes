@@ -17,7 +17,27 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
+import androidx.compose.foundation.gestures.AnchoredDraggableState
+import androidx.compose.foundation.gestures.DraggableAnchors
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.anchoredDraggable
+import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Constraints
+import com.yaz.notes.ui.component.rememberHaptics
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.drop
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.OffsetMapping
@@ -172,6 +192,8 @@ fun NoteEditorScreen(
     initialSearch: String = "",
     // What another app shared: the new note starts filled with it, once.
     shared: SharedNote? = null,
+    /** The setting "Ticked lines last". */
+    checkedLast: Boolean = true,
 ) {
     // The identifier is saved: a process killed under the screen reads the note again from it, never from 0 when an
     // identifier was given. Everything else about the note is retained, and is the state's: the body below reads it
@@ -182,6 +204,7 @@ fun NoteEditorScreen(
         NoteEditorState(savedId, newType, repository, AttachmentStore(application), AppGraph.appScope, application)
             .also { made -> if (savedId == 0L && shared != null) made.handleSharedNote(shared) }
     }
+    if (state.lines.autoSortByCheckedEnabled != checkedLast) state.lines.autoSortByCheckedEnabled = checkedLast
     with(state) {
         var picking by rememberSaveable { mutableStateOf(false) }
 
@@ -390,7 +413,8 @@ fun NoteEditorScreen(
                             modifier = Modifier.fillMaxSize(),
                         ) {
                             Checklist(
-                                items = lines,
+                                listManager = lines,
+                                backgroundColor = background,
                                 searchResults = searchResults,
                                 selected = searchResults.getOrNull(resultPos),
                                 resultStep = resultStep,
@@ -506,6 +530,9 @@ fun NoteEditorScreen(
                             onExport = { showExport = true },
                             onFind = { state.startSearch() },
                             onColors = { picking = true },
+                            type = type,
+                            onConvert = state::convertTo,
+                            listManager = lines,
                             onArchive = { state.archive { moves.offer(repository, listOf(it), Folder.ARCHIVED) } },
                             onTrash = { state.trash { moves.offer(repository, listOf(it), Folder.DELETED) } },
                             canUndo = state.changeHistory.canUndo,
@@ -689,6 +716,9 @@ private fun EditorDock(
     onExport: () -> Unit,
     onFind: () -> Unit,
     onColors: () -> Unit,
+    type: NoteType,
+    onConvert: (NoteType) -> Unit,
+    listManager: ListManager,
     onArchive: () -> Unit,
     onTrash: () -> Unit,
     canUndo: Boolean,
@@ -700,7 +730,9 @@ private fun EditorDock(
         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        AppBarRow(slot = dockSlot(maxWidth + PageGutter * 2)) {
+        // What follows Archive is always behind More: the note made a list or back, the ticks of a list all at once,
+        // each only when it changes something, then the trash.
+        AppBarRow(maxItemCount = if (stylesOpen != null) 10 else 9, slot = dockSlot(maxWidth + PageGutter * 2)) {
             // Undo and Redo take no focus, as Aa: the cursor stays where it is.
             clickableItem(onUndo, R.drawable.ic_undo, R.string.action_undo, keepFocus = true, enabled = canUndo)
             clickableItem(onRedo, R.drawable.ic_redo, R.string.action_redo, keepFocus = true, enabled = canRedo)
@@ -712,6 +744,17 @@ private fun EditorDock(
             clickableItem(onExport, R.drawable.ic_export, R.string.action_export)
             clickableItem(onFind, R.drawable.ic_search, R.string.editor_menu_find)
             clickableItem(onArchive, R.drawable.ic_archive, R.string.action_archive)
+            if (type == NoteType.LIST) {
+                val items = listManager.cloneList()
+                if (items.any { !it.checked }) clickableItem({ listManager.changeCheckedForAll(true) }, R.drawable.ic_check_box, R.string.action_check_all)
+                if (items.any { it.checked }) {
+                    clickableItem({ listManager.changeCheckedForAll(false) }, R.drawable.ic_check_box_outline_blank, R.string.action_uncheck_all)
+                    clickableItem(listManager::deleteCheckedItems, R.drawable.ic_delete_sweep, R.string.action_delete_checked)
+                }
+                clickableItem({ onConvert(NoteType.NOTE) }, R.drawable.ic_note, R.string.action_make_note)
+            } else {
+                clickableItem({ onConvert(NoteType.LIST) }, R.drawable.ic_checklist, R.string.action_make_list)
+            }
             clickableItem(onTrash, R.drawable.ic_delete, R.string.action_delete, danger = true)
         }
     }
@@ -1019,6 +1062,11 @@ private const val SEARCH_HIGHLIGHT_LIMIT = 1_000
 private val BodyPaddingHorizontal = 16.dp
 private val BodyPaddingVertical = 12.dp
 
+/**
+ * The field of a plain text, the title: its cursor kept as Compose's own text field over a String keeps it.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/src/commonMain/kotlin/androidx/compose/foundation/text/BasicTextField.kt#L779-L846
+ * not ported: BasicTextField, CoreTextField (platform: Compose's own, called below)
+ */
 @Composable
 private fun EditorField(
     value: String,
@@ -1027,7 +1075,41 @@ private fun EditorField(
     style: androidx.compose.ui.text.TextStyle,
     modifier: Modifier = Modifier,
     minHeight: Dp = 0.dp,
+    newOccurrences: List<Pair<Int, Int>> = emptyList(),
+    selectedIndex: Int = -1,
+) {
+    var textFieldValueState by remember { mutableStateOf(TextFieldValue(text = value)) }
+    val textFieldValue = textFieldValueState.copy(text = value)
+    var lastTextValue by remember(value) { mutableStateOf(value) }
+    EditorField(
+        value = textFieldValue,
+        onValueChange = { newTextFieldValueState ->
+            textFieldValueState = newTextFieldValueState
+            val stringChangedSinceLastInvocation = lastTextValue != newTextFieldValueState.text
+            lastTextValue = newTextFieldValueState.text
+            if (stringChangedSinceLastInvocation) onValueChange(newTextFieldValueState.text)
+        },
+        placeholder = placeholder,
+        style = style,
+        modifier = modifier,
+        minHeight = minHeight,
+        newOccurrences = newOccurrences,
+        selectedIndex = selectedIndex,
+    )
+}
+
+@Composable
+private fun EditorField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    style: androidx.compose.ui.text.TextStyle,
+    modifier: Modifier = Modifier,
+    fieldModifier: Modifier = Modifier,
+    minHeight: Dp = 0.dp,
     readOnly: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
     // NotallyX's highlight on this field: the places found in it and the one shown.
     // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/misc/highlightableview/HighlightableEditText.kt#highlight
@@ -1068,7 +1150,7 @@ private fun EditorField(
     // The text wraps between words and is never cut; its one word too long for the line shrinks, last, never
     // under 14 sp, as the wall's titles (WrappedName in NoteCard.kt, the kit's rememberGroupLabelSize).
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val size = com.yaz.notes.ui.component.rememberGroupLabelSize(listOf(value.ifEmpty { placeholder }), style, maxWidth)
+        val size = com.yaz.notes.ui.component.rememberGroupLabelSize(listOf(value.text.ifEmpty { placeholder }), style, maxWidth)
         val lineHeight = if (style.lineHeight.isSp && style.fontSize.isSp && size.isSp) style.lineHeight * (size.value / style.fontSize.value) else style.lineHeight
         val sized = style.copy(fontSize = size, lineHeight = lineHeight)
         BasicTextField(
@@ -1076,8 +1158,10 @@ private fun EditorField(
             onValueChange = onValueChange,
             textStyle = sized.copy(color = font),
             cursorBrush = SolidColor(font),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = fieldModifier.fillMaxWidth(),
             readOnly = readOnly,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
             interactionSource = interactionSource,
             visualTransformation = highlightedSpans,
             decorationBox = { inner ->
@@ -1088,7 +1172,7 @@ private fun EditorField(
                     contentAlignment = if (style.textAlign == TextAlign.Center) Alignment.Center else Alignment.CenterStart,
                     propagateMinConstraints = style.textAlign != TextAlign.Center,
                 ) {
-                    if (value.isEmpty() && !focused) {
+                    if (value.text.isEmpty() && !focused) {
                         Text(
                             text = placeholder,
                             style = sized,
@@ -1194,81 +1278,72 @@ private fun DateField(
     }
 }
 
+/**
+ * The list, its lines each with a key of its own and moved as androidx's demo moves them: those to do, "Add a line",
+ * then the ticked ones when they go last.
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/integration-tests/foundation-demos/src/main/java/androidx/compose/foundation/demos/LazyColumnDragAndDropDemo.kt#LazyColumnDragAndDropDemo
+ * (Apache-2.0, Copyright 2021 The Android Open Source Project)
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/ListManager.kt#focusItem
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * not ported: LazyColumnDragAndDropDemo (platform: a demo's own screen)
+ * not ported: focusItem (in app/src/main/java/com/yaz/notes/ui/notes/ListManager.kt#focusRequest)
+ */
 @Composable
 private fun Checklist(
-    items: NoteEditorState.Lines,
+    listManager: ListManager,
+    backgroundColor: Color,
     modifier: Modifier = Modifier,
     searchResults: List<Triple<Int, Int, Int>> = emptyList(),
     selected: Triple<Int, Int, Int>? = null,
     resultStep: Int = 0,
 ) {
-    // The boxes take the zone's text colour (EditorZone) and their tick the theme colour that stands out from it.
-    val font = androidx.compose.material3.LocalContentColor.current
-    val tick = getContrastFontColor(font, MaterialTheme.colorScheme)
+    val haptics = rememberHaptics()
     val listState = rememberLazyListState()
+    val (items, checkedItems) = listManager.shown
+    // A line's place in the list drawn: "Add a line" stands between the two parts.
+    val positions = rememberUpdatedState(items.map { it.id } + null + checkedItems.map { it.id })
     val selectedNow by rememberUpdatedState(selected)
-    LaunchedEffect(resultStep, selected != null) { selectSearchResult(listState, selectedNow?.first ?: -1) }
+    LaunchedEffect(resultStep, selected != null) {
+        val item = selectedNow?.first?.let { listManager.cloneList().getOrNull(it) }
+        selectSearchResult(listState, if (item == null) -1 else positions.value.indexOf(item.id))
+    }
+    // The line to be written in next is brought into view when it is out of it; its row then takes the focus.
+    val focusedItem = listManager.focusRequest
+    LaunchedEffect(focusedItem) {
+        if (focusedItem == null) return@LaunchedEffect
+        withFrameNanos {}
+        val itemPos = positions.value.indexOf(focusedItem.id)
+        if (itemPos == -1) {
+            listManager.focusRequest = null
+        } else if (listState.layoutInfo.visibleItemsInfo.none { it.index == itemPos }) {
+            listState.scrollToItem(itemPos, -listState.layoutInfo.viewportSize.height / 2)
+        }
+    }
+    val dragDropState = rememberDragDropState(
+        listState,
+        canMove = listManager::canMove,
+        onMove = { _, toIndex ->
+            haptics.tick()
+            listManager.move(toIndex)
+        },
+        onDragStopped = listManager::finishMove,
+    )
     LazyColumn(modifier = modifier.fillMaxWidth(), state = listState) {
-        items(items.size) { index ->
-            val item = items[index]
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                // The kit's GlassCheck draws its box in the scheme's primary and onSurfaceVariant and its tick in
-                // onPrimary (Material's Checkbox defaults, glass off): a nested MaterialTheme gives it the zone's text
-                // colour and the tick colour as Checkbox's colors did.
-                // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MaterialTheme.kt#MaterialTheme
-                MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = font, onSurfaceVariant = font, onPrimary = tick)) {
-                    // Named for TalkBack by its line's words.
-                    val name = item.body.ifBlank { stringResource(R.string.item_empty) }
-                    GlassCheck(
-                        checked = item.checked,
-                        onCheckedChange = { checked -> items[index] = item.copy(checked = checked) },
-                        modifier = Modifier.semantics { contentDescription = name },
-                    )
-                }
-                // A ticked line is struck through, dimmed and not written in, NotallyX's row.
-                // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#updateEditText
-                // not ported: updateEditText (platform: rows keep lines in place, without Next and Backspace yet)
-                val interaction = remember { MutableInteractionSource() }
-                val focused by interaction.collectIsFocusedAsState()
-                CompositionLocalProvider(LocalContentColor provides if (item.checked) font.copy(alpha = CHECKED_ALPHA) else font) {
-                    EditorField(
-                        value = item.body,
-                        onValueChange = { text -> items[index] = item.copy(body = text) },
-                        placeholder = stringResource(R.string.editor_item),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            textDirection = TextDirection.Content,
-                            textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
-                        ),
-                        modifier = Modifier.weight(1f),
-                        readOnly = item.checked,
-                        interactionSource = interaction,
-                        newOccurrences = searchResults.filter { it.first == index }.map { it.second to it.third },
-                        selectedIndex = searchResults.filter { it.first == index }.indexOfFirst { selected == it },
-                    )
-                }
-                // The cross on the ticked lines and on the line being written, its room always kept.
-                // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#updateDeleteButton
-                // not ported: updateDeleteButton (platform: the app has no read mode)
-                Box(modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
-                    if (item.checked || focused) {
-                        BoldIconButton(onClick = { items.removeAt(index) }) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_close),
-                                contentDescription = stringResource(R.string.action_remove_item),
-                            )
-                        }
-                    }
-                }
+        itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
+            DraggableItem(dragDropState, index) { isDragging ->
+                ListItemRow(item, index, listManager, listState, backgroundColor, searchResults, selected, dragDropState, isDragging)
             }
         }
-        item {
+        item(key = "add") {
             Row(
                 modifier = Modifier
+                    .animateItem(
+                        fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                        placementSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                        fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                    )
                     .fillMaxWidth()
-                    .clickable { items.add(ListItem("")) }
+                    .clickable { listManager.add() }
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1285,8 +1360,312 @@ private fun Checklist(
                 )
             }
         }
+        itemsIndexed(checkedItems, key = { _, item -> item.id }) { index, item ->
+            DraggableItem(dragDropState, items.size + 1 + index) { isDragging ->
+                ListItemRow(item, items.size + 1 + index, listManager, listState, backgroundColor, searchResults, selected, dragDropState, isDragging)
+            }
+        }
     }
 }
+
+/**
+ * NotallyX's row of a list: the box, the words, the cross, the handle at its end. A swipe across it hangs it under the
+ * line above or brings it back. The rooms of the cross and of the handle are always kept.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#updateCheckBox
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/integration-tests/foundation-demos/src/main/java/androidx/compose/foundation/demos/LazyColumnDragAndDropDemo.kt#LazyColumnDragAndDropDemo
+ * (Apache-2.0, Copyright 2021 The Android Open Source Project)
+ * not ported: updateCheckBox, LazyColumnDragAndDropDemo (platform: one composable draws the row)
+ * not ported: MaterialTheme (platform: Compose's own, called as it is)
+ */
+@Composable
+private fun ListItemRow(
+    item: EditorItem,
+    position: Int,
+    listManager: ListManager,
+    listState: LazyListState,
+    backgroundColor: Color,
+    searchResults: List<Triple<Int, Int, Int>>,
+    selected: Triple<Int, Int, Int>?,
+    dragDropState: DragDropState,
+    isDragging: Boolean,
+) {
+    // The boxes take the zone's text colour (EditorZone) and their tick the theme colour that stands out from it.
+    val font = LocalContentColor.current
+    val tick = getContrastFontColor(font, MaterialTheme.colorScheme)
+    val adapterPosition by rememberUpdatedState(position)
+    val state = updateSwipe(item, listManager)
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    // The line held by its handle passes over the others: it has the zone's own ground and a shadow.
+    val background = noteGround(backgroundColor, plain = backgroundColor == MaterialTheme.colorScheme.surfaceContainerLow, look = LocalGlass.current)
+    val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp, MaterialTheme.motionScheme.fastSpatialSpec())
+    val shape = MaterialTheme.shapes.large
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (isDragging) Modifier.shadow(elevation.coerceAtLeast(0.dp), shape).background(background, shape) else Modifier)
+            .anchoredDraggable(
+                state = state,
+                orientation = Orientation.Horizontal,
+                enabled = listManager.canSwipe(item.id) && !isDragging,
+                flingBehavior = AnchoredDraggableDefaults.flingBehavior(state, animationSpec = spec),
+            )
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // The room before a hung line, which follows the finger.
+        Spacer(
+            Modifier.layout { measurable, _ ->
+                val width = state.offset.takeUnless { it.isNaN() }?.roundToInt()?.coerceAtLeast(0) ?: 0
+                val placeable = measurable.measure(Constraints.fixed(width, 0))
+                layout(width, 0) { placeable.place(0, 0) }
+            },
+        )
+        // The kit's GlassCheck draws its box in the scheme's primary and onSurfaceVariant and its tick in
+        // onPrimary (Material's Checkbox defaults, glass off): a nested MaterialTheme gives it the zone's text
+        // colour and the tick colour as Checkbox's colors did.
+        // https://github.com/androidx/androidx/blob/androidx-main/compose/material3/material3/src/commonMain/kotlin/androidx/compose/material3/MaterialTheme.kt#MaterialTheme
+        MaterialTheme(colorScheme = MaterialTheme.colorScheme.copy(primary = font, onSurfaceVariant = font, onPrimary = tick)) {
+            // Named for TalkBack by its line's words.
+            val name = item.body.ifBlank { stringResource(R.string.item_empty) }
+            GlassCheck(
+                checked = item.checked,
+                onCheckedChange = { isChecked ->
+                    // The first line in view may go last: the list stays where it is, it does not follow it.
+                    if (listState.firstVisibleItemIndex == adapterPosition) {
+                        listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+                    }
+                    listManager.changeChecked(listManager.getPosition(item.id), isChecked)
+                },
+                modifier = Modifier.customActions(item, listManager).semantics { contentDescription = name },
+            )
+        }
+        val interactionSource = remember { MutableInteractionSource() }
+        val hasFocus by interactionSource.collectIsFocusedAsState()
+        CompositionLocalProvider(LocalContentColor provides if (item.checked) font.copy(alpha = CHECKED_ALPHA) else font) {
+            val highlights = searchResults.filter { it.first == listManager.getPosition(item.id) }
+            UpdateEditText(item, listManager, hasFocus, interactionSource, highlights, highlights.indexOf(selected), Modifier.weight(1f))
+        }
+        UpdateDeleteButton(item, listManager, hasFocus)
+        DragHandle(item, listManager, dragDropState, position)
+    }
+}
+
+/**
+ * The words of a line. A ticked one is struck through, dimmed and not written in. Next takes what follows the cursor
+ * to a line below, Backspace removes an empty line. The words are the list's own; the field keeps their cursor.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#updateEditText
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/ListManager.kt#focusItem
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * not ported: focusItem (in app/src/main/java/com/yaz/notes/ui/notes/ListManager.kt#focusRequest)
+ */
+@Composable
+private fun UpdateEditText(
+    item: EditorItem,
+    listManager: ListManager,
+    hasFocus: Boolean,
+    interactionSource: MutableInteractionSource,
+    highlights: List<Triple<Int, Int, Int>>,
+    selected: Int,
+    modifier: Modifier,
+) {
+    val focusRequester = remember { FocusRequester() }
+    var editText by remember { mutableStateOf(TextFieldValue(item.body)) }
+    val text = if (editText.text == item.body) editText else editText.copy(text = item.body)
+    val state = listManager.focusRequest
+    LaunchedEffect(state) {
+        if (state?.id != item.id) return@LaunchedEffect
+        editText = TextFieldValue(item.body, TextRange(state.cursorPos.coerceIn(0, item.body.length)))
+        if (!item.checked) focusRequester.requestFocus()
+        listManager.focusRequest = null
+    }
+    EditorField(
+        value = text,
+        onValueChange = { after ->
+            editText = after
+            val position = listManager.getPosition(item.id)
+            if (position != -1 && listManager.getItem(position).body != after.text) {
+                listManager.changeText(position, after.text, after.selection.end)
+            } else if (hasFocus) {
+                listManager.focusedItem = FocusedItem(item.id, after.selection.end)
+            }
+        },
+        placeholder = stringResource(R.string.editor_item),
+        style = MaterialTheme.typography.bodyLarge.copy(
+            textDirection = TextDirection.Content,
+            textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None,
+        ),
+        modifier = modifier,
+        fieldModifier = Modifier
+            .customActions(item, listManager)
+            .focusRequester(focusRequester)
+            .onFocusChanged {
+                if (it.isFocused) {
+                    listManager.focusedItem = FocusedItem(item.id, text.selection.end)
+                } else if (listManager.focusedItem?.id == item.id) {
+                    listManager.focusedItem = null
+                }
+            }
+            .onPreviewKeyEvent { event ->
+                event.type == KeyEventType.KeyDown && event.key == Key.Backspace && item.body.isEmpty() &&
+                    listManager.delete(listManager.getPosition(item.id), force = false)
+            },
+        readOnly = item.checked,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+        keyboardActions = KeyboardActions(
+            onNext = {
+                val cursorPos = text.selection.end
+                if (!item.checked) {
+                    listManager.add(listManager.getPosition(item.id) + 1, item.body.substring(cursorPos), item.body.substring(0, cursorPos))
+                }
+            },
+        ),
+        interactionSource = interactionSource,
+        newOccurrences = highlights.map { it.second to it.third },
+        selectedIndex = selected,
+    )
+}
+
+/**
+ * The cross on the ticked lines and on the line being written.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#updateDeleteButton
+ */
+@Composable
+private fun UpdateDeleteButton(item: EditorItem, listManager: ListManager, hasFocus: Boolean) {
+    Box(modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
+        if (item.checked || hasFocus) {
+            BoldIconButton(onClick = { listManager.delete(listManager.getPosition(item.id)) }) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_close),
+                    contentDescription = stringResource(R.string.action_remove_item),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The handle: a gesture, not a button, so it stays where the reading ends, Left-handed too, and TalkBack has the
+ * line's own actions in its place.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#bind
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/integration-tests/foundation-demos/src/main/java/androidx/compose/foundation/demos/LazyColumnDragAndDropDemo.kt#dragContainer
+ * not ported: bind (in app/src/main/java/com/yaz/notes/ui/notes/NoteEditorScreen.kt#ListItemRow)
+ * not ported: dragContainer (in app/src/main/java/com/yaz/notes/ui/notes/DragDropState.kt#dragContainer)
+ */
+@Composable
+private fun DragHandle(item: EditorItem, listManager: ListManager, dragDropState: DragDropState, position: Int) {
+    val haptics = rememberHaptics()
+    val adapterPosition by rememberUpdatedState(position)
+    val visible = canDrag(item, listManager)
+    Box(
+        modifier = Modifier
+            .then(
+                if (!visible) {
+                    Modifier
+                } else {
+                    Modifier.dragContainer(dragDropState, item.id) {
+                        haptics.firm()
+                        listManager.onDragStart(item.id)
+                        adapterPosition
+                    }
+                },
+            )
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (visible) Icon(painter = painterResource(R.drawable.ic_drag_indicator), contentDescription = null)
+    }
+}
+
+/**
+ * NotallyX's swipe of a row, on Compose's own draggable with two anchors, the row's place and the hung one. The list is
+ * told once the row has settled there; the row follows when the line changes otherwise (undo, TalkBack, a line put
+ * down).
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#updateSwipe
+ * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+ * https://raw.githubusercontent.com/androidx/androidx/androidx-main/compose/foundation/foundation/samples/src/main/java/androidx/compose/foundation/samples/AnchoredDraggableSample.kt#AnchoredDraggableAnchorsFromCompositionSample
+ * (Apache-2.0, Copyright 2023 The Android Open Source Project)
+ * not ported: AnchoredDraggableAnchorsFromCompositionSample (platform: a sample's own screen)
+ */
+@Composable
+private fun updateSwipe(item: EditorItem, listManager: ListManager): AnchoredDraggableState<Boolean> {
+    val haptics = rememberHaptics()
+    val density = LocalDensity.current
+    val anchors = remember(density) {
+        DraggableAnchors {
+            false at 0f
+            true at with(density) { IndentWidth.toPx() }
+        }
+    }
+    val state = remember(item.id) { AnchoredDraggableState(initialValue = item.isChild, anchors = anchors) }
+    SideEffect { state.updateAnchors(anchors) }
+    val isChild by rememberUpdatedState(item.isChild)
+    LaunchedEffect(state) {
+        snapshotFlow { state.settledValue }.drop(1).collect { open ->
+            if (open != isChild) {
+                haptics.toggle(open)
+                listManager.changeIsChild(listManager.getPosition(item.id), open)
+            }
+        }
+    }
+    val spec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    LaunchedEffect(state, item.isChild) { if (state.settledValue != item.isChild) state.animateTo(item.isChild, spec) }
+    return state
+}
+
+/** How far a hung line stands from the start. */
+private val IndentWidth = 32.dp
+
+/**
+ * What TalkBack offers on a line in place of its handle, its swipe and its cross: moved up or down, hung or brought
+ * back, removed, each only when it can be done.
+ * https://raw.githubusercontent.com/Calvin-LL/Reorderable/main/demoApp/composeApp/src/commonMain/kotlin/sh/calvin/reorderable/demo/ui/ComplexReorderableLazyColumnScreen.kt#ComplexReorderableLazyColumnScreen
+ * (Apache-2.0, Calvin Liang)
+ * not ported: ComplexReorderableLazyColumnScreen (platform: a sample's own screen)
+ * not ported: bind (in app/src/main/java/com/yaz/notes/ui/notes/NoteEditorScreen.kt#Checklist)
+ */
+@Composable
+private fun Modifier.customActions(item: EditorItem, list: ListManager): Modifier {
+    val actions = buildList {
+        for ((label, up) in listOf(R.string.item_move_up to true, R.string.item_move_down to false)) {
+            val index = if (canDrag(item, list)) list.getPositionTo(item.id, up) else null
+            if (index != null) {
+                add(
+                    CustomAccessibilityAction(
+                        label = stringResource(label),
+                        action = {
+                            list.onDragEnd(item.id, index)
+                            true
+                        },
+                    ),
+                )
+            }
+        }
+        if (list.canSwipe(item.id)) {
+            add(
+                CustomAccessibilityAction(
+                    label = stringResource(if (item.isChild) R.string.item_outdent else R.string.item_indent),
+                    action = {
+                        list.changeIsChild(list.getPosition(item.id), !item.isChild)
+                        true
+                    },
+                ),
+            )
+        }
+        add(
+            CustomAccessibilityAction(
+                label = stringResource(R.string.action_remove_item),
+                action = { list.delete(list.getPosition(item.id)) },
+            ),
+        )
+    }
+    return semantics { customActions = actions }
+}
+
+// A ticked line has no handle when the ticked ones go last.
+// https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/adapter/ListItemVH.kt#bind
+private fun canDrag(item: EditorItem, listManager: ListManager): Boolean =
+    !(item.checked && listManager.autoSortByCheckedEnabled)
 
 /**
  * How much of the zone's text colour a ticked line keeps: NotallyX dims to 0.5, raised until the words still read at

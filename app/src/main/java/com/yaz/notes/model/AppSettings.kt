@@ -48,6 +48,10 @@ data class AppSettings(
     // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotallyXPreferences.kt#autoRemoveDeletedNotesAfterDays
     /** The days the trash keeps a note, one of SettingsCodec.TRASH_DELAYS, 0 for ever. */
     val autoRemoveDeletedNotesAfterDays: Int = NoteRules.TRASH_DAYS,
+    // NotallyX's preference, here on by default:
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotallyXPreferences.kt#listItemSorting
+    /** A list's ticked lines shown at its bottom, their place kept. */
+    val autoSortByChecked: Boolean = true,
 )
 
 /**
@@ -69,6 +73,7 @@ object SettingsCodec {
     const val NOTES_SORTING = "notes.sorting"
     const val NOTES_SORTING_DIRECTION = "notes.sortingDirection"
     const val AUTO_REMOVE_DELETED_NOTES = "notes.autoRemoveDeletedNotesAfterDays"
+    const val AUTO_SORT_BY_CHECKED = "notes.autoSortByChecked"
 
     /** The delays offered, 0 for never. */
     val TRASH_DELAYS = listOf(7, NoteRules.TRASH_DAYS, 90, 0)
@@ -107,6 +112,7 @@ object SettingsCodec {
             autoRemoveDeletedNotesAfterDays = rows[AUTO_REMOVE_DELETED_NOTES]?.toIntOrNull()
                 ?.takeIf { it in TRASH_DELAYS }
                 ?: defaults.autoRemoveDeletedNotesAfterDays,
+            autoSortByChecked = rows[AUTO_SORT_BY_CHECKED] != "false",
         )
     }
 
@@ -178,6 +184,9 @@ object SettingsCodec {
     // As Frontr's setPureBlack writes its Appearance switch, a row here:
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setPureBlack
     fun encodeLeftHanded(on: Boolean): Pair<String, String> = LEFT_HANDED to on.toString()
+
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setPureBlack
+    fun encodeAutoSortByChecked(on: Boolean): Pair<String, String> = AUTO_SORT_BY_CHECKED to on.toString()
 
     /** A step of TEXT_SCALES; anything else, damaged or from another version, reads as the default size. */
     fun decodeTextScale(raw: String?): Float =

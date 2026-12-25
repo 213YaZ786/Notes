@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.TextUnit
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.yaz.notes.NotesSurface
@@ -285,6 +286,26 @@ class SettingsBothWaysTest : ScreenshotBase() {
         assertTrue(shows("Pure black"))
         change { setTheme(ThemeMode.SYSTEM) }
         assertTrue(shows("Pure black"))
+    }
+
+    // "Ticked lines last" is a switch: tapped it is off, tapped again on, each written to the database. As
+    // choicesAreStored below, from Frontr's SettingsScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/SettingsScreenshotTest.kt
+    @Test
+    fun tickedLinesLastIsStored() {
+        compose.activity.setContent {
+            NotesSurface(stored.value) {
+                SettingsScreen(settings = stored.value, onDiagnostics = {}, repository = shelf.settings)
+            }
+        }
+        compose.waitForIdle()
+        compose.onAllNodesWithText("Notes").onFirst().performClick()
+        compose.waitForIdle()
+        for (on in listOf(false, true)) {
+            compose.onAllNodesWithText("Ticked lines last").onFirst().performScrollTo().performClick()
+            compose.waitUntil(5_000) { runBlocking { shelf.settings.current() }.autoSortByChecked == on }
+            change { }
+        }
     }
 
     // Theme and Text size open their choice; a choice is written to the database.

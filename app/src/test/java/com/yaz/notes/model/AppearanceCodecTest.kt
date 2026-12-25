@@ -45,6 +45,15 @@ class AppearanceCodecTest {
         assertFalse(read(SettingsCodec.encodePureBlack(false)).pureBlack)
     }
 
+    // https://github.com/213YaZ786/Notes/blob/main/app/src/main/java/com/yaz/notes/model/AppSettings.kt#SettingsCodec
+    @Test
+    fun `ticked lines last is on by default, turns off and on`() {
+        assertTrue(read().autoSortByChecked)
+        assertFalse(read(SettingsCodec.encodeAutoSortByChecked(false)).autoSortByChecked)
+        assertTrue(read(SettingsCodec.encodeAutoSortByChecked(true)).autoSortByChecked)
+        assertTrue(read(SettingsCodec.AUTO_SORT_BY_CHECKED to "maybe").autoSortByChecked)
+    }
+
     @Test
     fun `each text size is written and read back`() {
         for (scale in TEXT_SCALES) {

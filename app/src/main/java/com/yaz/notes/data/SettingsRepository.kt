@@ -45,6 +45,10 @@ class SettingsRepository(database: NotesDatabase) {
     // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setPureBlack
     suspend fun setLeftHanded(enabled: Boolean) = put(SettingsCodec.encodeLeftHanded(enabled))
 
+    // Ticked lines last, a switch written as setPureBlack's:
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/feature/settings/SettingsViewModel.kt#setPureBlack
+    suspend fun setAutoSortByChecked(enabled: Boolean) = put(SettingsCodec.encodeAutoSortByChecked(enabled))
+
     // NotallyX's put, its two rows.
     // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/preference/NotesSorting.kt#put
     suspend fun setNotesSort(value: NotesSort) = SettingsCodec.encodeNotesSort(value).forEach { put(it) }

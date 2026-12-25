@@ -25,7 +25,12 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performScrollTo
 import com.yaz.notes.model.Attachment
 import com.yaz.notes.model.AttachmentKind
+import android.content.Intent
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import com.yaz.notes.ui.ImportFromOtherApp
 import com.yaz.notes.ui.PasswordDialog
+import org.junit.Assert.assertEquals
 import com.yaz.notes.ui.notes.AttachmentStrip
 import com.yaz.notes.ui.notes.ColorDialog
 import com.yaz.notes.ui.notes.ConfirmDialog
@@ -156,6 +161,55 @@ class DialogsScreenshotTest : ScreenshotBase() {
             onConfirm = {},
             onDismiss = {},
         )
+    }
+
+    // Where notes come from, then a text's choice of a folder or files; a row opens Android's picker for what it takes.
+    // As labelNew above, from Frontr's PostMenuScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostMenuScreenshotTest.kt#PostMenuScreenshotTest
+    // not ported: PostMenuScreenshotTest (the class above is this file's port)
+    @Test
+    fun importNotes() = captureAll("dialog_import", window = true) {
+        ImportFromOtherApp(onNotally = {}, onDismiss = {}, onLaunch = { _, _ -> })
+    }
+
+    @Test
+    fun importTextFiles() = captureAll(
+        "dialog_import_text",
+        interact = { compose.onNodeWithText("Text or Markdown files").performClick() },
+        window = true,
+    ) {
+        ImportFromOtherApp(onNotally = {}, onDismiss = {}, onLaunch = { _, _ -> })
+    }
+
+    @Test
+    fun eachRowOfTheImportOpensItsPicker() {
+        val asked = mutableListOf<String>()
+        val shown = mutableIntStateOf(0)
+        compose.activity.setContent {
+            key(shown.intValue) {
+                ImportFromOtherApp(
+                    onNotally = { asked += "notally" },
+                    onDismiss = { asked += "closed" },
+                    onLaunch = { source, intent ->
+                        asked += "$source ${intent.action} ${intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false)}"
+                    },
+                )
+            }
+        }
+        val open = "android.intent.action.OPEN_DOCUMENT"
+        for (row in listOf(listOf("Notally backup"), listOf("Google Keep (Takeout zip)"), listOf("Quillpad backup"), listOf("Text or Markdown files", "Files"), listOf("Text or Markdown files", "Folder"))) {
+            for (words in row) {
+                compose.waitForIdle()
+                compose.onNodeWithText(words).performClick()
+            }
+            compose.waitForIdle()
+            shown.intValue += 1
+        }
+        assertEquals(
+            listOf("notally", "GOOGLE_KEEP $open false", "QUILLPAD $open false", "PLAIN_TEXT $open true", "PLAIN_TEXT ${open}_TREE false"),
+            asked.filter { it != "closed" },
+        )
+        assertEquals(5, asked.count { it == "closed" })
     }
 
     @Test

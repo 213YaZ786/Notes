@@ -23,6 +23,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import com.yaz.notes.model.ListItem
 import com.yaz.notes.model.Note
 import com.yaz.notes.model.TextSpan
 import kotlinx.coroutines.runBlocking
@@ -158,6 +159,83 @@ class EditorScreenshotTest : ScreenshotBase() {
         } finally {
             shelf.close()
         }
+    }
+
+    // A list with a hung line and its ticked ones last, on every variant, in Arabic and on a 320 dp phone; then one
+    // line held by its handle over the others, the clock stopped while the finger is down. As shared() above, from
+    // Frontr's PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    private fun errands(draw: (interact: () -> Unit, body: @androidx.compose.runtime.Composable () -> Unit) -> Unit) {
+        val shelf = Shelf.empty(compose.activity.applicationContext)
+        try {
+            val id = runBlocking {
+                shelf.notes.importNote(
+                    Note(
+                        type = NoteType.LIST,
+                        title = "Errands",
+                        items = listOf(
+                            ListItem("Dates", checked = true),
+                            ListItem("Market"),
+                            ListItem("Two jars of honey", indent = 1),
+                            ListItem("Olive oil", checked = true, indent = 1),
+                            ListItem("Send the parcel before the office closes at noon"),
+                            ListItem("Bread", checked = true),
+                            ListItem("Fig tree"),
+                        ),
+                        createdAt = FIXED_NOW,
+                        modifiedAt = FIXED_NOW,
+                    ),
+                )
+            }
+            draw({ compose.waitUntilAtLeastOneExists(hasText("Errands"), 10_000) }) {
+                NoteEditorScreen(
+                    noteId = id,
+                    newType = NoteType.LIST,
+                    timestamp = NoteTimestamp.DATE_TIME,
+                    onClose = {},
+                    repository = shelf.notes,
+                )
+            }
+        } finally {
+            shelf.close()
+        }
+    }
+
+    @Test
+    fun hungLines() = errands { interact, body ->
+        captureAll("editor_list_hung", interact = interact, body = body)
+        captureArabic("editor_list_hung", interact = interact, body = body)
+        captureEdge("editor_list_hung", interact = interact, small = true, body = body)
+    }
+
+    @Test
+    fun lineOnTheMove() = errands { interact, body ->
+        val held = {
+            interact()
+            compose.mainClock.autoAdvance = false
+            val density = compose.density.density
+            val row = compose.onNode(hasSetTextAction() and hasText("Fig tree")).fetchSemanticsNode().boundsInRoot
+            val gutter = (16 + 12 + 24) * density
+            compose.onRoot().performTouchInput {
+                down(Offset(width - gutter, row.center.y))
+                repeat(6) { moveBy(Offset(0f, -12 * density)) }
+            }
+            compose.mainClock.advanceTimeBy(500)
+        }
+        capture("editor_list_moved", interact = held, plain = true, body = body)
+    }
+
+    // More open on a list: its ticks all at once, then the way to a note. As more() above, from Frontr's
+    // PostCardScreenshotTest
+    // https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt
+    @Test
+    fun moreOfAList() = errands { interact, body ->
+        val open = {
+            interact()
+            compose.onNodeWithContentDescription("More").performClick()
+            compose.waitForIdle()
+        }
+        captureAll("editor_more_list", interact = open, window = true, body = body)
     }
 
     @Test

@@ -9,6 +9,10 @@ Private notes for Android.
 - Notes and checklists, pinned, coloured, labelled, archived or binned.
 - A long press on a note gives its actions; held and moved, it selects several.
 - Select several at once and pin, colour, label, archive or bin them together.
+- Checklists: Next adds a line, a handle moves one, a swipe hangs it under the
+  one above. Ticked lines go last, or stay in place. Tick, untick or delete
+  them all at once.
+- A note made a list, or a list a note, with Undo.
 - Undo and redo for the whole note, title, text, styles and list alike.
 - Full text search that ignores case and accents, in the notes and the names
   of the labels, with the words found lit and shown in their place. Find does
@@ -24,7 +28,9 @@ Private notes for Android.
 - Pictures in a note, stored encrypted like everything else.
 - A lock behind your fingerprint, face or screen lock.
 - A backup sealed with a password you choose, and restore from it.
-- Import from a Notally backup, notes, labels, colours and pictures.
+- Import from a Notally backup, Google Keep (Takeout), Quillpad, text and
+  Markdown files, with labels and pictures. A note already there is not added
+  again.
 - A dock you can reorder by holding a button and dragging it.
 - Material You colours from your wallpaper, and a layout that spreads out on
   a tablet or an unfolded screen.
@@ -83,15 +89,24 @@ released under the GNU General Public License v3.
 Much of what a note does is ported from
 [NotallyX](https://github.com/PhilKes/NotallyX) by Philipp Kesseler and its
 authors, GNU General Public License v3.0: undo and redo, links, search, sort,
-duplicate, shares. The search in the labels' names is from
+duplicate, shares, the checklist, notes made lists and back, the imports. The
+search in the labels' names is from
 [Quillpad](https://github.com/quillpad/quillpad), GNU General Public License
 v3.0.
 
 Under the Apache License 2.0: parts of
-[AndroidX](https://github.com/androidx/androidx) and Android,
+[AndroidX](https://github.com/androidx/androidx) (the drag of a list's lines
+among them) and Android,
+[Reorderable](https://github.com/Calvin-LL/Reorderable) by Calvin Liang for a
+line's TalkBack actions, [OkHttp](https://github.com/square/okhttp) for the
+encoding of a text file,
 [Squircle CE](https://github.com/massivemadness/Squircle-CE) for the find bar,
 [Apache Commons IO](https://github.com/apache/commons-io) for the bounded
 reading of what is shared.
+
+Imported notes are read with
+[commonmark-java](https://github.com/commonmark/commonmark-java), BSD 2-Clause
+License, and [jsoup](https://github.com/jhy/jsoup), MIT License.
 
 Icons are Material Symbols Rounded from
 [google/material-design-icons](https://github.com/google/material-design-icons),

@@ -537,6 +537,7 @@ private fun NotesRoot(settings: AppSettings, values: RetainedValuesStoreRegistry
                     moves = moves,
                     initialSearch = editorSearch,
                     shared = filling,
+                    checkedLast = settings.autoSortByChecked,
                 )
                 // No arrow on either page: the system back leaves them (the BackHandler above).
                 Screen.Settings -> SettingsScreen(

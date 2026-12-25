@@ -6,6 +6,7 @@ import android.os.SystemClock
 import com.yaz.notes.backup.BackupManager
 import com.yaz.notes.backup.CacheSweep
 import com.yaz.notes.backup.NotallyImporter
+import com.yaz.notes.backup.NotesImporter
 import com.yaz.notes.core.StoreDoor
 import com.yaz.notes.crypto.AttachmentStore
 import com.yaz.notes.crypto.KeyVault
@@ -80,6 +81,8 @@ object AppGraph {
     val backup: BackupManager by lazy { BackupManager(app, notes, attachments) }
 
     val notallyImport: NotallyImporter by lazy { NotallyImporter(app, notes, attachments) }
+
+    val notesImport: NotesImporter by lazy { NotesImporter(app, notes, attachments) }
 
     /** Locked until the settings say otherwise. */
     val lock: AppLock = AppLock()

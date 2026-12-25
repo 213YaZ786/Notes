@@ -24,6 +24,10 @@ sqlite = "2.7.0"
 bouncycastle = "1.86"
 # Glide's GIF decoder (pure Java), run only inside the isolated DecoderService (Modules kit safemedia).
 gifdecoder = "5.0.10"
+# NotallyX's readers of Markdown (commonmark-java, BSD-2) and of Google Keep's HTML (jsoup, MIT), for the imports.
+# Read on repo1.maven.org's maven-metadata.xml on 2026-12-25.
+commonmark = "0.33.0"
+jsoup = "1.24.1"
 # Screens tested on the JVM, as Now in Android does (core/screenshot-testing): Robolectric
 # draws them, Roborazzi compares the pictures; no emulator.
 robolectric = "4.18.1"
@@ -57,6 +61,9 @@ bouncycastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "boun
 # it, which is why no junit entry is declared here.
 kotlin-test-junit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 glide-gifdecoder = { module = "com.github.bumptech.glide:gifdecoder", version.ref = "gifdecoder" }
+commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
+commonmark-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

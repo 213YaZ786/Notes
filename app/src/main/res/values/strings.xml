@@ -151,6 +151,18 @@
     <string name="editor_body">Write something</string>
     <string name="editor_item">List item</string>
     <string name="editor_add_item">Add a line</string>
+    <!-- What TalkBack offers on a line of a list. -->
+    <string name="item_move_up">Move up</string>
+    <string name="item_move_down">Move down</string>
+    <string name="item_indent">Hang under the line above</string>
+    <string name="item_outdent">Bring back</string>
+    <string name="action_make_list">Make a list</string>
+    <string name="action_make_note">Make a note</string>
+    <string name="action_check_all">Tick all</string>
+    <string name="action_uncheck_all">Untick all</string>
+    <string name="action_delete_checked">Delete ticked</string>
+    <string name="settings_ticked_last">Ticked lines last</string>
+    <string name="settings_ticked_last_summary">At the bottom of the list, back in place when unticked</string>
 
     <plurals name="more_items">
         <item quantity="one">%d more line</item>
@@ -181,8 +193,20 @@
     <string name="label_name">Label name</string>
     <string name="drawer_labels">Labels</string>
     <string name="delete_forever_message">These notes and their files go for good</string>
-    <string name="notally_import">Import from Notally</string>
-    <string name="notally_import_summary">Adds the notes of a Notally backup zip</string>
+    <string name="notally_import">Import notes</string>
+    <string name="notally_import_summary">From Notally, Google Keep, Quillpad or text files</string>
+    <string name="import_from">Import from</string>
+    <string name="import_notally">Notally backup</string>
+    <string name="import_google_keep">Google Keep (Takeout zip)</string>
+    <string name="import_quillpad">Quillpad backup</string>
+    <string name="import_text_files">Text or Markdown files</string>
+    <string name="folder">Folder</string>
+    <string name="files">Files</string>
+    <string name="import_failed">Nothing imported, not a file of this app or damaged</string>
+    <plurals name="count_left_out">
+        <item quantity="one">%d file left out</item>
+        <item quantity="other">%d files left out</item>
+    </plurals>
     <string name="notally_imported">Imported: %1$s, %2$s</string>
     <string name="notally_failed">Not a Notally backup, nothing imported</string>
     <string name="attachment_add">Add a picture</string>
@@ -237,8 +261,8 @@
     <string name="backup_export_value">Encrypted file</string>
     <string name="backup_restore_name">Restore</string>
     <string name="backup_restore_value">From a backup</string>
-    <string name="notally_import_name">Notally</string>
-    <string name="notally_import_value">Import</string>
+    <string name="notally_import_name">Import</string>
+    <string name="notally_import_value">From another app</string>
     <string name="backup_working_short">Working</string>
     <string name="settings_diagnostics_value">Error log</string>
     <string name="settings_diagnostics_summary">The error log, with no note content</string>

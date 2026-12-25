@@ -127,8 +127,8 @@ private fun Context.readText(uri: Uri): String? = runCatching {
 
 // NotallyX takes the text as it is; control characters other than a new line and a tab are left out of a stranger's.
 // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/model/ModelExtensions.kt#generateBaseNote
-private fun String.printable(): String = filter { it == '\n' || it == '\t' || !it.isISOControl() }
+internal fun String.printable(): String = filter { it == '\n' || it == '\t' || !it.isISOControl() }
 
 // A cut never leaves one half of a character.
 // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/data/model/ModelExtensions.kt#generateBaseNote
-private fun String.wholeCharacters(): String = if (lastOrNull()?.isHighSurrogate() == true) dropLast(1) else this
+internal fun String.wholeCharacters(): String = if (lastOrNull()?.isHighSurrogate() == true) dropLast(1) else this

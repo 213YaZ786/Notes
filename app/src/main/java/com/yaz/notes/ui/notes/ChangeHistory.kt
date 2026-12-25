@@ -5,16 +5,18 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.TextRange
-import com.yaz.notes.model.ListItem
+import com.yaz.notes.model.NoteType
 import com.yaz.notes.model.TextSpan
 
-/** The note's content, as undo and redo put it back. */
+/** The note's content, as undo and redo put it back, and the line the cursor was in, as NotallyX's ListState. */
 internal data class NoteContent(
     val title: String,
     val body: String,
     val selection: TextRange,
     val spans: List<TextSpan>,
-    val items: List<ListItem>,
+    val items: List<EditorItem>,
+    val focusedItem: FocusedItem?,
+    val type: NoteType,
 )
 
 /** Where typing went: the body, the title, or a list line by its index. A step that is not typing has none. */

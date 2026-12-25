@@ -199,6 +199,13 @@ fun SettingsScreen(
                 value = labelFormatter(settings.autoRemoveDeletedNotesAfterDays),
                 summary = labelFormatter(settings.autoRemoveDeletedNotesAfterDays),
                 onClick = { dialog = OpenDialog.TRASH_DELAY }
+            ),
+            // NotallyX's listItemSorting, on or off.
+            SettingsSwitchTile(
+                id = "tickedLast", name = stringResource(R.string.settings_ticked_last), title = stringResource(R.string.settings_ticked_last),
+                icon = ImageVector.vectorResource(R.drawable.ic_checklist), summary = stringResource(R.string.settings_ticked_last_summary),
+                checked = settings.autoSortByChecked,
+                onChange = { on -> scope.userWrite(context) { repository.setAutoSortByChecked(on) } }
             )
         ),
         security to listOfNotNull(

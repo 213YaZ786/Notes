@@ -183,4 +183,8 @@ dependencies {
     implementation(libs.bouncycastle)
     // GIF frames, decoded only inside the isolated DecoderService.
     implementation(libs.glide.gifdecoder)
+    // Markdown and Google Keep's HTML read into text and styles by the imports, as NotallyX's dependencies.
+    implementation(libs.commonmark)
+    implementation(libs.commonmark.strikethrough)
+    implementation(libs.jsoup)
 }

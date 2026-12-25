@@ -12,10 +12,19 @@ import com.yaz.notes.model.Note
 import java.io.File
 import java.io.FileOutputStream
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-data class ImportReport(val notes: Int, val files: Int, val missingFiles: Int, val alreadyThere: Int, val millis: Long)
+data class ImportReport(
+    val notes: Int,
+    val files: Int,
+    val missingFiles: Int,
+    val alreadyThere: Int,
+    val millis: Long,
+    /** Files the notes had that Notes does not take: sounds, drawings, what cannot be read. */
+    val leftOut: Int = 0,
+    /** A text was too long and lost its end. */
+    val cut: Boolean = false,
+)
 
 /**
  * Reads a backup made by Notally: a zip holding its plain SQLite database and
@@ -144,46 +153,7 @@ class NotallyImporter(
             }
         }
 
-        // The source's importFiles then importBackup, what is already there decided before anything is written, on
-        // the files each note can bring.
-        // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/backup/ImportExtensions.kt#importZip
-        var missing = 0
-        var alreadyThere = 0
-        val fresh = baseNotes.mapNotNull { baseNote ->
-            val present = baseNote.attachments.filter { File(media, it.fileName).isFile }
-            if (notes.findDuplicateId(baseNote.copy(attachments = present)) != null) {
-                alreadyThere += 1
-                null
-            } else {
-                missing += baseNote.attachments.size - present.size
-                baseNote.copy(attachments = present)
-            }
-        }
-        val importFiles = ArrayList<String>()
-        try {
-            val restored = fresh.map { baseNote ->
-                baseNote.copy(
-                    attachments = baseNote.attachments.map { file ->
-                        val source = File(media, file.fileName)
-                        val localName = source.inputStream().use { attachments.write(it) }
-                        importFiles.add(localName)
-                        file.copy(fileName = localName, sizeBytes = source.length())
-                    },
-                )
-            }
-            // Committed means kept: nothing may cancel between the rows and the return.
-            val total = withContext(NonCancellable) { notes.importBackup(restored, labels) }
-            return ImportReport(
-                notes = total,
-                files = importFiles.size,
-                missingFiles = missing,
-                alreadyThere = alreadyThere,
-                millis = 0,
-            )
-        } catch (e: Throwable) {
-            withContext(NonCancellable) { importFiles.forEach { attachments.delete(it) } }
-            throw e
-        }
+        return importNotes(baseNotes, labels, media, notes, attachments)
     }
 
     private companion object {

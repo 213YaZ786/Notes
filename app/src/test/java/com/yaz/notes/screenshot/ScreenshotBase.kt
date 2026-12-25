@@ -167,15 +167,17 @@ abstract class ScreenshotBase {
         interact: () -> Unit = {},
         window: Boolean = false,
         held: Boolean = false,
+        // [small]: the narrowest phone, 320 dp, at 200 % text, in place of the two others.
+        small: Boolean = false,
         body: @Composable () -> Unit
     ) {
         val savedQualifiers = RuntimeEnvironment.getQualifiers()
         val savedFontScale = RuntimeEnvironment.getFontScale()
         try {
-            listOf(
+            (if (small) listOf(Triple("small", "w320dp-h640dp-xhdpi", 2f)) else listOf(
                 Triple("font200", "w411dp-h914dp-420dpi", 2f),
                 Triple("narrow", "w360dp-h760dp-xhdpi", 1f)
-            ).forEach { (edge, qualifiers, fontScale) ->
+            )).forEach { (edge, qualifiers, fontScale) ->
                 RuntimeEnvironment.setQualifiers(qualifiers)
                 RuntimeEnvironment.setFontScale(fontScale)
                 val picture = pictures++
@@ -243,7 +245,7 @@ abstract class ScreenshotBase {
     ) {
         capture(name, interact, window, plain = false, held = held, body = body)
         capture(name, interact, window, plain = true, held = held, body = body)
-        captureEdge(name, interact, window, held, body)
+        captureEdge(name, interact, window, held, body = body)
     }
 
     private fun settle(held: Boolean) {

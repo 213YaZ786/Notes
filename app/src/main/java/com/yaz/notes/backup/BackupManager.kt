@@ -230,7 +230,7 @@ class BackupManager(
         }
     }
 
-    private companion object {
+    internal companion object {
         /** The notes as JSON are read in memory: 32 MiB is far above any real vault's text. */
         const val MAX_JSON_BYTES = 32 * 1024 * 1024
     }

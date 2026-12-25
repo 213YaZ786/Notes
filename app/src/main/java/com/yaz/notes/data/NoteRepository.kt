@@ -192,7 +192,8 @@ class NoteRepository(
         return titleMatches
             .firstOrNull { existing ->
                 existing.type == clean.type &&
-                    existing.createdAt == clean.createdAt &&
+                    // A note that brings no date of its own (a text file) is known by its words alone.
+                    (clean.createdAt <= 0 || existing.createdAt == clean.createdAt) &&
                     existing.attachments.size == clean.attachments.size &&
                     normalizeContent(existing) == target
             }

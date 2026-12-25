@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.yaz.notes.R
+import com.yaz.notes.backup.extractListItems
+import com.yaz.notes.backup.findListSyntaxRegex
 import com.yaz.notes.core.SharedNote
 import com.yaz.notes.core.security.MediaCheck
 import com.yaz.notes.crypto.AttachmentStore
@@ -83,7 +85,7 @@ internal class NoteEditorState(
         val after = asCharSequence()
         if (!before.contentEquals(after)) {
             // The state still holds the text before this edit: both sides of the step are read from the buffer.
-            val stateBefore = NoteContent(title, before.toString(), originalSelection, spans, items.toList())
+            val stateBefore = getState().copy(body = before.toString(), selection = originalSelection)
             spans = TextSpans.afterEdit(spans, stateBefore.body, after.toString(), pending)
             pending = -1
             val stateAfter = stateBefore.copy(body = after.toString(), selection = selection, spans = spans)
@@ -98,19 +100,18 @@ internal class NoteEditorState(
     // NotallyX's getState: what one step of the history holds.
     // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/ListManager.kt#getState
     // not ported: getFocusedPositionAndCursor (platform: the body's selection is the state's own)
-    private fun getState() = NoteContent(title, bodyState.text.toString(), bodyState.selection, spans, items.toList())
+    private fun getState(): NoteContent =
+        NoteContent(title, bodyState.text.toString(), bodyState.selection, spans, lines.cloneList(), lines.focusedItem, type)
 
-    // Text, styles, lines and cursor go back together, by a code edit, which the InputTransformation does not see.
+    // Text, styles, lines, cursor and type go back together, by a code edit, which the InputTransformation does not see.
     // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/ListManager.kt#setState
-    // not ported: focusItem (platform: Compose keeps the focus where it is)
+    // not ported: focusItem (in app/src/main/java/com/yaz/notes/ui/notes/ListManager.kt#focusRequest)
     private fun setState(state: NoteContent) {
         title = state.title
         spans = state.spans
+        type = state.type
         pending = -1
-        if (items.toList() != state.items) {
-            items.clear()
-            items.addAll(state.items)
-        }
+        lines.submitList(state.items, state.focusedItem)
         bodyState.edit {
             if (!asCharSequence().contentEquals(state.body)) replace(0, length, state.body)
             selection = state.selection
@@ -122,9 +123,10 @@ internal class NoteEditorState(
     // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/ListManager.kt#changeText
     // not ported: endSearch (platform: no search here)
     fun changeText(position: Int, value: String) {
+        if (position != FIELD_TITLE) return lines.changeText(position, value)
         val stateBefore = getState()
-        val old = if (position == FIELD_TITLE) title else items[position].body
-        if (position == FIELD_TITLE) title = value else items[position] = items[position].copy(body = value)
+        val old = title
+        title = value
         val typing = typingOperation(old, value)
         if (typing != null) changeHistory.record(Change(stateBefore, getState(), position, typing, ::setState))
     }
@@ -138,53 +140,57 @@ internal class NoteEditorState(
         changeHistory.record(Change(stateBefore, getState(), FIELD_NONE, null, ::setState))
     }
 
-    /** The checklist's lines as the rows change them, each change a step of the history. */
-    inner class Lines {
-        val size: Int get() = items.size
+    /** The checklist's lines, each change a step of the history. */
+    val lines: ListManager = ListManager(::getState, ::setState, changeHistory)
 
-        operator fun get(position: Int): ListItem = items[position]
-
-        // A line's words typed, or its box ticked.
-        operator fun set(position: Int, item: ListItem) {
-            if (items[position].checked == item.checked) changeText(position, item.body) else changeChecked(position, item)
+    /**
+     * NotallyX's convertTo: a note's lines made a list's, read as a list's text is (ticks, marks, indents), or a list's
+     * lines one under the other as a note's text. One step of the history, which brings back the styles, the ticks and
+     * the indents; saved as any change is. Labels and pictures stay.
+     * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/edit/NoteModel.kt#convertTo
+     * (GPL-3.0, Philipp Kesseler and NotallyX's authors)
+     */
+    fun convertTo(noteType: NoteType) {
+        if (type == noteType) return
+        lines.finishMove()
+        val stateBefore = getState()
+        when (noteType) {
+            NoteType.NOTE -> {
+                val body = lines.items.joinToString(separator = "\n") { it.body }
+                bodyState.edit {
+                    replace(0, length, body)
+                    placeCursorBeforeCharAt(0)
+                }
+                lines.init(emptyList())
+            }
+            NoteType.LIST -> {
+                val text = bodyState.text.toString()
+                val listSyntaxRegex = text.findListSyntaxRegex(checkContains = true, plainNewLineAllowed = true)
+                if (listSyntaxRegex != null) {
+                    lines.init(text.extractListItems(listSyntaxRegex))
+                } else {
+                    lines.init(text.lines().map { itemText -> ListItem(itemText) })
+                }
+                bodyState.edit { replace(0, length, "") }
+            }
         }
-
-        fun removeAt(position: Int) = delete(position)
-
-        // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/ListManager.kt#changeChecked
-        // not ported: changeCheckedChild, changeCheckedParent (platform: no indented lines edited yet)
-        private fun changeChecked(position: Int, item: ListItem) {
-            val stateBefore = getState()
-            items[position] = item
-            changeHistory.record(Change(stateBefore, getState(), FIELD_NONE, null, ::setState))
-        }
-
-        // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/ListManager.kt#add
-        // not ported: focusItem (platform: Compose keeps the focus where it is)
-        fun add(item: ListItem) {
-            val stateBefore = getState()
-            items.add(item)
-            changeHistory.record(Change(stateBefore, getState(), FIELD_NONE, null, ::setState))
-        }
-
-        // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/view/note/listitem/ListManager.kt#delete
-        // not ported: shiftItemOrdersHigher, updateParentChecked, moveFocusToNext (platform: rows keep their place, without Next and Backspace yet)
-        private fun delete(position: Int) {
-            val stateBefore = getState()
-            items.removeAt(position)
-            changeHistory.record(Change(stateBefore, getState(), FIELD_NONE, null, ::setState))
-        }
+        spans = emptyList()
+        pending = -1
+        type = noteType
+        bodyState.undoState.clearHistory()
+        changeHistory.record(Change(stateBefore, getState(), FIELD_NONE, null, ::setState))
     }
 
-    val lines = Lines()
-
+    // A line on the move is put down first.
     // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/changehistory/ChangeHistory.kt#undo
     fun undo() {
+        lines.finishMove()
         if (changeHistory.canUndo) changeHistory.undo()
     }
 
     // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/changehistory/ChangeHistory.kt#redo
     fun redo() {
+        lines.finishMove()
         if (changeHistory.canRedo) changeHistory.redo()
     }
 
@@ -277,7 +283,13 @@ internal class NoteEditorState(
     suspend fun updateSearchResults(query: String) {
         val amountBefore = searchResults.size
         val texts = listOf(FIELD_TITLE to title) +
-            if (type == NoteType.NOTE) listOf(FIELD_BODY to bodyState.text.toString()) else items.mapIndexed { index, item -> index to item.body }
+            if (type == NoteType.NOTE) {
+                listOf(FIELD_BODY to bodyState.text.toString())
+            } else {
+                // In the order they are read on the page, the ticked ones last when they go last.
+                val positions = lines.cloneList().withIndex().associate { (position, item) -> item.id to position }
+                (lines.shown.first + lines.shown.second).mapNotNull { item -> positions[item.id]?.let { it to item.body } }
+            }
         val results = highlightSearchResults(query, texts, wordStart)
         searchResults = results
         val amount = results.size
@@ -303,7 +315,7 @@ internal class NoteEditorState(
     var color by mutableStateOf(NoteColor.DEFAULT)
     var pinned by mutableStateOf(false)
     var type by mutableStateOf(newType)
-    val items = mutableStateListOf<ListItem>()
+    val items: List<ListItem> get() = lines.items
     val attachments = mutableStateListOf<Attachment>()
 
     // The bars open over the note.
@@ -375,8 +387,7 @@ internal class NoteEditorState(
             createdAt = note.createdAt
             pinned = note.pinned
             type = note.type
-            items.clear()
-            items.addAll(note.items)
+            lines.init(note.items)
             attachments.clear()
             attachments.addAll(note.attachments)
             changeHistory.reset()
@@ -399,7 +410,7 @@ internal class NoteEditorState(
         title = title,
         body = bodyState.text.toString(),
         spans = spans,
-        items = items.toList(),
+        items = items,
         labels = original.labels,
         attachments = attachments.toList(),
         reminders = original.reminders,
@@ -462,6 +473,7 @@ internal class NoteEditorState(
     private fun finish(then: (Note) -> Unit = {}, move: (suspend (Long) -> Unit)?) {
         if (leaving || closed) return
         leaving = true
+        lines.finishMove()
         scope.launch(Dispatchers.Main.immediate) {
             // Android takes a share's read permission back with the activity (cleanUp's removeUriPermissionsLocked),
             // which ends with this page: the text saved at once, the page is not left until the shared pictures are

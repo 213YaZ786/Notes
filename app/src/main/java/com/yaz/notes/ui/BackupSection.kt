@@ -1,6 +1,14 @@
 package com.yaz.notes.ui
 
+import android.app.Activity.RESULT_OK
+import android.content.Intent
+import android.content.res.Resources
+import com.yaz.notes.backup.FOLDER_OR_FILE_MIMETYPE
+import com.yaz.notes.backup.ImportReport
+import com.yaz.notes.backup.ImportSource
+import com.yaz.notes.backup.PlainTextImporter
 import com.yaz.notes.ui.component.BoldButton
+import com.yaz.notes.ui.component.ChoiceDialog
 import com.yaz.notes.ui.component.QuietButton
 import com.yaz.notes.ui.component.ReadableMinSize
 import com.yaz.notes.ui.component.ZoneAlertDialog
@@ -107,6 +115,22 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
         ActivityResultContracts.OpenDocument(),
     ) { uri -> if (uri != null) ask = Ask.Restore(uri) }
 
+    // On the process's job; its message is the import's, or one line when nothing came.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/viewmodel/main/fragment/SettingsViewModel.kt#importFromOtherApp
+    fun importFromOtherApp(uris: List<Uri>, importSource: ImportSource) {
+        AppGraph.jobs.launch {
+            val result = try {
+                resources.toMessage(AppGraph.notesImport.import(uris, importSource))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (throwable: Exception) {
+                Diagnostics.log.error("import", "reading $importSource", throwable)
+                resources.getString(R.string.import_failed)
+            }
+            withContext(Dispatchers.Main) { toast(result) }
+        }
+    }
+
     // Notally's own backup carries no password, so this one needs no dialog.
     val notallyPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -115,18 +139,7 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
             // https://developer.android.com/topic/architecture/data-layer#make_an_operation_live_longer_than_the_screen
             AppGraph.jobs.launch {
                 val message = try {
-                    val report = AppGraph.notallyImport.importFrom(uri)
-                    listOfNotNull(
-                        resources.getString(
-                            R.string.notally_imported,
-                            resources.getQuantityString(R.plurals.count_notes, report.notes, report.notes),
-                            resources.getQuantityString(R.plurals.count_files, report.files, report.files),
-                        ),
-                        report.alreadyThere.takeIf { it > 0 }
-                            ?.let { resources.getString(R.string.count_already_there, it) },
-                        report.missingFiles.takeIf { it > 0 }
-                            ?.let { resources.getQuantityString(R.plurals.count_missing, it, it) },
-                    ).joinToString(", ")
+                    resources.toMessage(AppGraph.notallyImport.importFrom(uri))
                 } catch (cancel: CancellationException) {
                     // CancellationException is an Exception. Caught below it would
                     // be reported as a failure and would break the cancellation.
@@ -138,6 +151,32 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
                 withContext(Dispatchers.Main) { toast(message) }
             }
         }
+    }
+
+    // Another app's notes, its choice kept while the picker is open.
+    // https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/main/fragment/settings/SettingsFragment.kt#L161-L169
+    var selectedImportSource by retain { mutableStateOf<ImportSource?>(null) }
+    val importOtherActivityResultLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                val importSource = selectedImportSource
+                val data = result.data
+                // Several files come in the clip, one alone or a folder as the data.
+                val uris = data?.clipData?.let { clip -> List(clip.itemCount) { clip.getItemAt(it).uri } }
+                    ?: listOfNotNull(data?.data)
+                if (importSource != null && uris.isNotEmpty()) importFromOtherApp(uris, importSource)
+            }
+        }
+    var chooseOtherApp by retain { mutableStateOf(false) }
+    if (chooseOtherApp) {
+        ImportFromOtherApp(
+            onNotally = { notallyPicker.launch(arrayOf("*/*")) },
+            onDismiss = { chooseOtherApp = false },
+            onLaunch = { source, intent ->
+                selectedImportSource = source
+                importOtherActivityResultLauncher.launch(intent)
+            },
+        )
     }
 
     // The three actions as tiles of Settings (Modules' SettingsTiles, SMS's Settings): a tap starts the
@@ -176,7 +215,7 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
             icon = ImageVector.vectorResource(R.drawable.ic_note),
             value = if (working) busy else stringResource(R.string.notally_import_value),
             summary = if (working) busySummary else stringResource(R.string.notally_import_summary),
-            onClick = { if (!working) notallyPicker.launch(arrayOf("*/*")) },
+            onClick = { if (!working) chooseOtherApp = true },
         ),
     )
 
@@ -256,6 +295,96 @@ fun rememberBackupTiles(): List<SettingsActionTile> {
         }
     } }
     return tiles
+}
+
+/**
+ * What an import brought, then what it left, each only when there is some.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/utils/AndroidExtensions.kt#toMessage
+ */
+internal fun Resources.toMessage(importResult: ImportReport): String {
+    val inserted = importResult.notes
+    val duplicates = importResult.alreadyThere
+    val corruptedNotes = importResult.leftOut
+    return StringBuilder()
+        .apply {
+            val files = getQuantityString(R.plurals.count_files, importResult.files, importResult.files)
+            append(getString(R.string.notally_imported, getQuantityString(R.plurals.count_notes, inserted, inserted), files))
+            if (duplicates > 0) {
+                append(", ")
+                append(getString(R.string.count_already_there, duplicates))
+            }
+            if (importResult.missingFiles > 0) {
+                append(", ")
+                append(getQuantityString(R.plurals.count_missing, importResult.missingFiles, importResult.missingFiles))
+            }
+            if (corruptedNotes > 0) {
+                append(", ")
+                append(getQuantityString(R.plurals.count_left_out, corruptedNotes, corruptedNotes))
+            }
+            if (importResult.cut) {
+                append("\n")
+                append(getString(R.string.share_too_long))
+            }
+        }
+        .toString()
+}
+
+/**
+ * The apps notes can come from, then the intent of the choice; text files ask first for a folder or files. Notally's row
+ * opens its backup at once, where theirs sends to another button. Internal so the screenshot tests draw it.
+ * https://raw.githubusercontent.com/PhilKes/NotallyX/v7.11.4/app/src/main/java/com/philkes/notallyx/presentation/activity/main/fragment/settings/SettingsFragment.kt#importFromOtherApp
+ * not ported: getTextId, getIconId (platform: the dialog's rows are words)
+ */
+@Composable
+internal fun ImportFromOtherApp(onNotally: () -> Unit, onDismiss: () -> Unit, onLaunch: (ImportSource, Intent) -> Unit) {
+    var folderOrFile by remember { mutableStateOf<ImportSource?>(null) }
+    val selectedImportSource = folderOrFile
+    if (selectedImportSource != null) {
+        ChoiceDialog(
+            title = stringResource(selectedImportSource.displayNameResId),
+            options = listOf(0 to stringResource(R.string.folder), 1 to stringResource(R.string.files)),
+            onPick = { which ->
+                when (which) {
+                    0 -> onLaunch(selectedImportSource, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply { addCategory(Intent.CATEGORY_DEFAULT) })
+                    1 -> onLaunch(
+                        selectedImportSource,
+                        Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            type = "*/*"
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            // A Markdown file often has no type of its own.
+                            putExtra(
+                                Intent.EXTRA_MIME_TYPES,
+                                arrayOf("text/*", "application/octet-stream") + PlainTextImporter.APPLICATION_TEXT_MIME_TYPES,
+                            )
+                            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                        },
+                    )
+                }
+            },
+            onDismiss = onDismiss,
+        )
+        return
+    }
+    val notallyItems = listOf(null to stringResource(R.string.import_notally))
+    ChoiceDialog(
+        title = stringResource(R.string.import_from),
+        options = notallyItems + ImportSource.entries.map { it to stringResource(it.displayNameResId) },
+        onPick = { which ->
+            when (which?.mimeType) {
+                null -> onNotally()
+                FOLDER_OR_FILE_MIMETYPE -> folderOrFile = which
+                else -> onLaunch(
+                    which,
+                    Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        type = which.mimeType
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                    },
+                )
+            }
+        },
+        // The kit closes after a pick: the folder or files question then takes its place.
+        onDismiss = { if (folderOrFile == null) onDismiss() },
+    )
 }
 
 // Internal so the screenshot tests draw it (the dialog opens only after the system's file picker answers).

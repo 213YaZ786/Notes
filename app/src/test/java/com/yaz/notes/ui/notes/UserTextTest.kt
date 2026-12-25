@@ -126,8 +126,10 @@ class UserTextTest {
 
     @Test
     fun aChecklistRowInTheEditorTakesTheWidthAndItsOwnDirection() {
-        editor(checklist(ARABIC), LayoutDirection.Ltr)
-        val row = layout(ARABIC)
+        // A short line: the handle and the cross leave the words less room than ARABIC's sentence and a quarter.
+        val line = "عمل"
+        editor(checklist(line), LayoutDirection.Ltr)
+        val row = layout(line)
         assertEquals(ResolvedTextDirection.Rtl, row.getParagraphDirection(0))
         // At the right of its line, not at the left of a field as wide as its words.
         assertEquals(row.size.width.toFloat(), row.getLineRight(0), 2f)
