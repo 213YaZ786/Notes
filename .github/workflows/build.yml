@@ -96,7 +96,9 @@ jobs:
           AMEHRUG_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
           AMEHRUG_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || secrets.KEY_ALIAS }}
           AMEHRUG_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.KEY_PASSWORD }}
-        run: ./gradlew --stacktrace assembleDebug assembleRelease testDebugUnitTest
+        # Dependabot does not write the libraries' fingerprints: on a pull request a moved library only warns, a push to main stays strict.
+        # https://docs.gradle.org/9.3.0/userguide/dependency_verification.html#sec:disabling-verification
+        run: ./gradlew -I .github/mirror.init.gradle --dependency-verification ${{ github.event_name == 'pull_request' && 'lenient' || 'strict' }} --stacktrace assembleDebug assembleRelease testDebugUnitTest
 
       - name: Name the files and note their fingerprints
         run: |
