@@ -20,8 +20,8 @@ android {
         applicationId = "com.yaz.notes"
         minSdk = 31
         targetSdk = 37
-        versionCode = 20261202
-        versionName = "2026.12.2"
+        versionCode = 20261203
+        versionName = "2026.12.3"
     }
 
     // Signing comes from the environment, so no key and no password is ever
@@ -171,6 +171,9 @@ dependencies {
     testImplementation(libs.compose.ui.test.junit4)
     testImplementation(libs.roborazzi)
     testImplementation(libs.roborazzi.compose)
+    // The phone's own schemes in the pictures (screenshot/PhoneSchemes.kt), as Dialer's: MaterialKolor, MIT.
+    // https://raw.githubusercontent.com/jordond/MaterialKolor/main/README.md#Setup
+    testImplementation(libs.materialkolor.utilities)
     debugImplementation(libs.compose.ui.test.manifest)
 
     // Versions and the pairing with androidx.sqlite come from the SQLCipher

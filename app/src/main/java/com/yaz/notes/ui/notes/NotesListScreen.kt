@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import com.yaz.notes.ui.component.BoldIconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -59,7 +60,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -849,7 +849,16 @@ private fun FolderActions(
  */
 @Composable
 private fun RoundPane(icon: Int, label: Int, on: Boolean, onClick: () -> Unit) {
-    FloatingSurface(shape = CircleShape, accent = on, elevation = 0.dp, lens = 1.7f, clarity = 0.55f) {
+    // Without glass, a chosen pane takes Material's container pair, as the kit's ZoneSurface.
+    FloatingSurface(
+        shape = CircleShape,
+        color = if (on) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = if (on) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        accent = on,
+        elevation = 0.dp,
+        lens = 1.7f,
+        clarity = 0.55f,
+    ) {
         Box(
             modifier = Modifier.size(52.dp).clip(CircleShape).clickable(onClick = onClick),
             contentAlignment = Alignment.Center,
@@ -857,15 +866,8 @@ private fun RoundPane(icon: Int, label: Int, on: Boolean, onClick: () -> Unit) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = stringResource(label),
-                // On the accent, light by night as Modules' FloatingPane (accent && dark -> onSurface). Without glass,
-                // the night of the theme chosen in Settings, read from the scheme as Frontr's ZoneColors' isDark:
-                // https://github.com/213YaZ786/Frontr/blob/main/app/src/main/java/com/frontr/app/ui/theme/ZoneColors.kt#isDark
-                tint = when {
-                    !on -> MaterialTheme.colorScheme.onSurfaceVariant
-                    com.yaz.notes.ui.glass.LocalGlass.current?.dark
-                        ?: (MaterialTheme.colorScheme.background.luminance() < 0.5f) -> MaterialTheme.colorScheme.onSurface
-                    else -> MaterialTheme.colorScheme.onPrimaryContainer
-                },
+                // Chosen, the pane's own ink, read against its wash (FloatingSurface).
+                tint = if (on) LocalContentColor.current else MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

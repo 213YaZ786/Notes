@@ -52,7 +52,12 @@ fun FloatingSurface(
         modifier = glass,
         shape = shape,
         color = Color.Transparent,
-        contentColor = if (accent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+        // On the accent, the ink read against the wash really painted (glassZone paints the zone's tint).
+        contentColor = if (accent) {
+            chosenTint(look, MaterialTheme.colorScheme, if (backdrop != null) tint else look.zoneTint, ratio = LABEL_CONTRAST)
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
         content = content,
     )
 }

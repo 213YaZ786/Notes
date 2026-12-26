@@ -103,6 +103,7 @@ class WallScreenshotTest : ScreenshotBase() {
         select: Boolean = false,
         more: Boolean = false,
         moved: Boolean = false,
+        phone: Boolean = false,
     ) {
         val context = compose.activity.applicationContext
         val shelf = when {
@@ -148,6 +149,13 @@ class WallScreenshotTest : ScreenshotBase() {
             CompositionLocalProvider(LocalLeftHanded provides leftHanded) { page() }
         }
         try {
+            // Under the phone's own schemes (PhoneSchemes), the phone alone, as Dialer's Scheme2026ScreenshotTest.
+            // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/Scheme2026ScreenshotTest.kt#both
+            if (phone) {
+                captureScheme("scheme2026_${name}_light_seed_night", Scheme2026LightSeedNight, true, interact, body)
+                captureScheme("scheme2026_${name}_dark_seed_day", Scheme2026DarkSeedDay, false, interact, body)
+                return
+            }
             captureAll(name, interact = interact, window = more, body = body)
             if (arabic) captureArabic(name, interact = interact, body = body)
         } finally {
@@ -157,6 +165,18 @@ class WallScreenshotTest : ScreenshotBase() {
 
     @Test
     fun notes() = wall("wall_notes", "Passport renewal")
+
+    // The wall with its dock, then the archive (its round pane on), the wall in choosing mode, on the phone's schemes,
+    // where a container's ink is not what the app's own palette shows (requests.md point 38).
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/Scheme2026ScreenshotTest.kt#tabsDialpadButton
+    @Test
+    fun notesOnThePhone() = wall("wall_notes", "Passport renewal", phone = true)
+
+    @Test
+    fun archiveOnThePhone() = wall("wall_archive", "Old address", folder = Folder.ARCHIVED, phone = true)
+
+    @Test
+    fun selectionOnThePhone() = wall("wall_selection", "Passport renewal", select = true, phone = true)
 
     // The wall left-handed: the top row and the dock from the other end. As notes() above, from Frontr's
     // PostCardScreenshotTest https://github.com/213YaZ786/Frontr/blob/main/app/src/test/java/com/frontr/app/screenshot/PostCardScreenshotTest.kt

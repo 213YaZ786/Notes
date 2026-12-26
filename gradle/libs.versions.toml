@@ -32,6 +32,9 @@ jsoup = "1.24.1"
 # draws them, Roborazzi compares the pictures; no emulator.
 robolectric = "4.18.1"
 roborazzi = "1.79.0"
+# The phone's own schemes in the pictures (Material's color utilities, SPEC_2026), tests only, at the shared kit's
+# version (Modules base catalogue).
+materialkolor = "6.1.0"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "core" }
@@ -49,6 +52,7 @@ androidx-graphics-shapes = { module = "androidx.graphics:graphics-shapes", versi
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 roborazzi = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+materialkolor-utilities = { module = "com.materialkolor:material-color-utilities", version.ref = "materialkolor" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }

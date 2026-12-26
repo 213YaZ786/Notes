@@ -56,7 +56,9 @@ import com.yaz.notes.ui.component.DropdownMenuItem
 import com.yaz.notes.ui.component.FloatingSurface
 import com.yaz.notes.ui.component.GlassMenu
 import com.yaz.notes.ui.component.LocalLeftHanded
+import com.yaz.notes.ui.component.chosenTint
 import com.yaz.notes.ui.glass.LocalGlass
+import com.yaz.notes.ui.glass.LocalGlassBackdrop
 
 /** The height of a dock's row: 48 dp on a window under 400 dp wide, 54 dp above. */
 internal fun dockSlot(width: Dp): Dp = if (width < 400.dp) 48.dp else 54.dp
@@ -408,9 +410,10 @@ internal fun DockButton(
             onClick()
         }
     }
+    val look = LocalGlass.current
     val container = when {
         !checked -> Color.Transparent
-        else -> LocalGlass.current?.accentTint ?: MaterialTheme.colorScheme.secondaryContainer
+        else -> look?.accentTint ?: MaterialTheme.colorScheme.secondaryContainer
     }
     Box(
         modifier = Modifier
@@ -441,8 +444,12 @@ internal fun DockButton(
             painter = painterResource(icon),
             contentDescription = stringResource(label),
             // Material's disabled content: the icon button's colour at 38 percent.
+            // Checked in glass, read against the accent over the dock's own tint (floating over the page, else a zone).
             tint = when {
-                checked -> MaterialTheme.colorScheme.onSecondaryContainer
+                checked && look != null -> chosenTint(
+                    look, MaterialTheme.colorScheme, if (LocalGlassBackdrop.current != null) look.floatTint else look.zoneTint, look.accentTint,
+                )
+                checked && look == null -> MaterialTheme.colorScheme.onSecondaryContainer
                 !enabled -> LocalContentColor.current.copy(alpha = 0.38f)
                 else -> LocalContentColor.current
             },

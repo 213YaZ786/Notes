@@ -55,6 +55,7 @@ import com.yaz.notes.R
 import com.yaz.notes.model.DockItem
 import com.yaz.notes.ui.component.LocalLeftHanded
 import com.yaz.notes.ui.component.PageGutter
+import com.yaz.notes.ui.component.chosenTint
 import kotlinx.coroutines.launch
 
 /**
@@ -209,7 +210,10 @@ fun NoteDock(
                                 painter = painterResource(dockIcon(item, columns)),
                                 contentDescription = stringResource(dockLabel(item)),
                                 tint = if (on) {
-                                    if (glass != null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer
+                                    // Read against the drop over the dock's own tint, as the kit's FloatingDock.
+                                    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/main/java/com/yaz/dialer/ui/component/FloatingDock.kt#L113-L121
+                                    if (glass != null) chosenTint(glass, MaterialTheme.colorScheme, glass.floatTint, glass.accentTint)
+                                    else MaterialTheme.colorScheme.onSecondaryContainer
                                 } else {
                                     MaterialTheme.colorScheme.onSurfaceVariant
                                 },

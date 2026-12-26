@@ -1,0 +1,3 @@
+Fixes
+By day, the icon of the page you are on, in the bar at the bottom, was white on white: it is now dark and readable.
+The same for a chosen button of the text styles and for the archive's and trash's buttons.

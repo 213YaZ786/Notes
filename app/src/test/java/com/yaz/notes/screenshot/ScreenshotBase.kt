@@ -3,9 +3,17 @@ package com.yaz.notes.screenshot
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.key
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onRoot
@@ -17,6 +25,9 @@ import com.yaz.notes.NotesSurface
 import com.yaz.notes.model.AppSettings
 import com.yaz.notes.model.ThemeMode
 import com.yaz.notes.ui.checkScreen
+import com.yaz.notes.ui.glass.LocalGlass
+import com.yaz.notes.ui.glass.glassGround
+import com.yaz.notes.ui.glass.rememberGlassLook
 import org.junit.Rule
 import org.junit.rules.ExternalResource
 import org.robolectric.RuntimeEnvironment
@@ -157,6 +168,40 @@ abstract class ScreenshotBase {
                 checkScreen(path)
             }
         }
+    }
+
+    // capture's own steps for one picture on the phone at [night], under [scheme] (the phone's own, PhoneSchemes), laid
+    // by MaterialTheme inside NotesSurface so its type and motion stay the app's, with the look and ground of it.
+    // https://raw.githubusercontent.com/213YaZ786/Dialer/main/app/src/test/java/com/yaz/dialer/screenshot/ScreenshotBase.kt#captureScheme
+    protected fun captureScheme(
+        name: String,
+        scheme: ColorScheme,
+        night: Boolean,
+        interact: () -> Unit = {},
+        body: @Composable () -> Unit
+    ) {
+        val (device, qualifiers) = devices.first()
+        check(device == "phone")
+        RuntimeEnvironment.setQualifiers(qualifiers)
+        if (night) RuntimeEnvironment.setQualifiers("+night")
+        val picture = pictures++
+        compose.mainClock.autoAdvance = true
+        compose.activity.setContent {
+            Frame(night, plain = false, picture = picture) {
+                MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MotionScheme.expressive(), typography = MaterialTheme.typography) {
+                    val look = rememberGlassLook(MaterialTheme.colorScheme, true, quiet = true)
+                    CompositionLocalProvider(LocalGlass provides look, LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
+                        Box(Modifier.fillMaxSize().glassGround(look, MaterialTheme.colorScheme.background)) { body() }
+                    }
+                }
+            }
+        }
+        settle(false)
+        interact()
+        settle(false)
+        val path = "src/test/screenshots/$name.png"
+        compose.onRoot().captureRoboImage(path, roborazziOptions = options)
+        checkScreen(path)
     }
 
     // Edge pictures, phone and day only: the screen at 200 % text and on a 360 dp phone. The font scale is set
