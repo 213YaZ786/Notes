@@ -1,0 +1,9 @@
+Notes keeps your notes and checklists on your phone, encrypted, with no internet permission at all.
+
+Pin, colour, label, archive or bin a note, or several at once. Search finds words in every note and in the labels, whatever the case or the accents. Pictures are sealed like the rest.
+
+Lock the app behind your fingerprint, face or screen lock. Save everything in one file that only your password opens, and restore it on another phone.
+
+Notes come in from Google Keep, Notally, Quillpad, text and Markdown files, and go out as text or Markdown.
+
+No account, no tracking, no ads.

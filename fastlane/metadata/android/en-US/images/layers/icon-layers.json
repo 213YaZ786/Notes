@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "ground": {"day": "system_accent1_100", "night": "system_accent1_100"},
+  "layers": [
+    {"png": "ame_page.png", "sha256": "189a95c09b9f87c335e0a583561c6ba902fb6e8ab7c808b69d5458c9a03cc92d", "day": "system_accent1_10", "night": "system_accent1_10"},
+    {"png": "ame_shadow.png", "sha256": "6ff9a3dfc1f3a6aa03e84ebfb8c861f5aae99b816a90b4f91f31f7cfa9de43d7"},
+    {"png": "ame_lines.png", "sha256": "f8ad9d14cbe1e438197c395be6ab9548c2476aa9c9e259d612913ab8903d39a9", "day": "system_accent1_700", "night": "system_accent1_700"},
+    {"png": "ame_fold.png", "sha256": "84d63ec332bbffeb0bdbb004df6e40904859e8ee5030de63b90dd725f0e0f435", "day": "system_accent2_100", "night": "system_accent2_100"},
+    {"png": "ame_shackle.png", "sha256": "f8e881270a1b9bfc13f965c9d27609bafe5868ccffa7635885be896166a8238c", "day": "system_neutral2_200", "night": "system_neutral2_200"},
+    {"png": "ame_lock.png", "sha256": "b1c1b65c2f90fdbd7ce6d09a55263f0c445966df2e8ec5a8556ba4dfec79aa72", "day": "system_accent1_600", "night": "system_accent1_600"},
+    {"png": "ame_shine.png", "sha256": "5c6f6ca09e53102fb1220d077e611779c98da72d8fbfb9c18c61988dd0cf2c30"}
+  ]
+}

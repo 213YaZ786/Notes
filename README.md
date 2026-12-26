@@ -1,8 +1,10 @@
+<img src="fastlane/metadata/android/en-US/images/icon.png" width="96" alt="">
+
 # Notes
 
-Formerly Amehrug: make a backup in Amehrug, restore it in Notes.
+Private notes for Android. No account, no tracking, no ads, no internet.
 
-Private notes for Android.
+Formerly Amehrug: make a backup in Amehrug, restore it in Notes.
 
 ## What it does
 
@@ -46,44 +48,34 @@ Private notes for Android.
   wall. The file goes wherever the system picker is pointed, which needs no
   permission. Neither format carries the pictures attached to a note.
 
-## Encryption
+## Install
+
+Android 12 or newer. Install and update it with
+[Store](https://github.com/213YaZ786/Store), or download an APK from
+[Releases](https://github.com/213YaZ786/Notes/releases). Pick `arm64-v8a`
+for almost any recent phone, or `universal` if you are not sure.
+
+## Check the file
+
+- The file: `sha256sum Notes-<version>-<abi>.apk` must give its line in the release's `SHA256SUMS.txt`.
+- The certificate: `apksigner verify --print-certs Notes-<version>-<abi>.apk` must give `4691537a9fdad164e7c35af256565821c14bb657e518344209a5ac10c8a1d49a`.
+
+## Privacy
+
+Your notes stay on your phone: Notes has no internet permission.
 
 - Database: SQLCipher, key wrapped by the Android Keystore.
 - Attachments: AES-256-GCM, one sealed file each, in private storage.
 - Backups: AES-256-GCM, key derived from your password with Argon2id.
 - Screenshots and the recents preview are blocked, cloud backup is off.
 
-## Install
-
-Android 12 or later. Install and update it with
-[Store](https://github.com/213YaZ786/Store), or download an APK from
-Releases. Pick `arm64-v8a` for almost any recent phone, or `universal` if
-you are not sure.
-
-Every release carries a `SHA256SUMS.txt`. To check what you downloaded:
-
-```
-sha256sum Notes-<version>-<abi>.apk
-```
-
-Compare the result with the matching line in that file.
-
-## Backups
-
-Keep one. A note lives in one encrypted database on one phone, and a phone
+Keep a backup. A note lives in one encrypted database on one phone, and a phone
 that is lost or wiped takes it with it. Settings, Backup, export, and put the
 file somewhere you control.
 
-## Build
+## Thanks
 
-Android Studio, or `./gradlew assembleDebug`. Requires JDK 21.
-`./gradlew testDebugUnitTest` runs the unit tests, which need no device.
-Every push to `main` builds debug and release, runs those tests, and
-publishes a signed APK per architecture.
-
-## Credits
-
-Notes is a fork of [Notally](https://github.com/OmGodse/Notally) by OMGodse,
+GPL-3.0, see `LICENSE.md`. Notes is a fork of [Notally](https://github.com/OmGodse/Notally) by OMGodse,
 released under the GNU General Public License v3.
 
 Much of what a note does is ported from
@@ -111,7 +103,3 @@ License, and [jsoup](https://github.com/jhy/jsoup), MIT License.
 Icons are Material Symbols Rounded from
 [google/material-design-icons](https://github.com/google/material-design-icons),
 Apache License 2.0.
-
-## License
-
-GNU General Public License v3.0. See `LICENSE.md`.
